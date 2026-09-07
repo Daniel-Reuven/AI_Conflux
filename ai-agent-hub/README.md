@@ -2,7 +2,7 @@
 
 A multi-agent AI chat interface hosted entirely on Cloudflare's free-tier services. Users select an AI provider (OpenAI, Google Gemini, Anthropic Claude), send text/files, and can forward results between agents. Each user brings their own API keys (BYOK), stored encrypted server-side.
 
-**Live URL:** https://ai-agent-hub-9fm.pages.dev
+**Live Demo URL:** https://ai-agent-hub-9fm.pages.dev
 
 ---
 
