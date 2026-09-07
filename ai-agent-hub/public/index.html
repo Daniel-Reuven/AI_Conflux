@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Agent Hub</title>
+    <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<div id="toast-container" class="toast-container"></div>
+<button id="theme-toggle" class="theme-toggle" title="Switch theme">☀️</button>
+
+<!-- Auth screen: shown when not logged in -->
+<div id="auth-screen" class="screen">
+    <div class="auth-card">
+        <h1>AI Agent Hub</h1>
+        <div id="auth-error" class="error-message hidden"></div>
+
+        <form id="login-form" data-form="login">
+            <h2>Log In</h2>
+            <input type="text" id="login-username" placeholder="Username" required/>
+            <input type="password" id="login-password" placeholder="Password" required/>
+            <button type="submit">Log In</button>
+        </form>
+
+        <p class="switch-text">
+            No account? <a href="#" id="show-signup">Sign up</a>
+        </p>
+
+        <form id="signup-form" class="hidden" data-form="signup">
+            <h2>Sign Up</h2>
+            <input type="text" id="signup-username" placeholder="Username (3-32 chars, letters/numbers/_)" required/>
+            <input type="password" id="signup-password" placeholder="Password (min 8 chars)" required/>
+            <button type="submit">Sign Up</button>
+        </form>
+
+        <p class="switch-text hidden" id="show-login-text">
+            Have an account? <a href="#" id="show-login">Log in</a>
+        </p>
+    </div>
+</div>
+
+<!-- Chat screen: shown when logged in -->
+<div id="chat-screen" class="screen hidden">
+    <div id="conversation-sidebar" class="conversation-sidebar">
+        <div class="sidebar-header">
+            <span>Conversations</span>
+            <a href="#" id="sidebar-new-chat">+ New</a>
+        </div>
+        <div id="conversation-list" class="conversation-list"></div>
+    </div>
+    <div class="chat-container">
+        <div class="chat-header">
+            <span>Logged in as <strong id="user-username"></strong></span>
+            <div class="chat-header-right">
+                <select id="agent-select">
+                    <option value="dummy">Dummy (test)</option>
+                    <option value="gemini">Gemini</option>
+                    <option value="openai">OpenAI</option>
+                    <option value="claude">Claude</option>
+                </select>
+                <a href="#" id="settings-link">Settings</a>
+                <a href="#" id="logout-link">Log out</a>
+            </div>
+        </div>
+
+        <div id="chat-error" class="error-message hidden"></div>
+
+        <div id="messages" class="messages"></div>
+
+        <form id="message-form" class="message-form">
+            <input type="text" id="message-input" placeholder="Type a message..." required autocomplete="off"/>
+            <button type="submit" id="send-button">Send</button>
+        </form>
+    </div>
+</div>
+<!-- Settings modal: manage per-provider API keys (BYOK) -->
+<div id="settings-modal" class="modal-overlay hidden">
+    <div class="modal-card">
+        <div class="modal-header">
+            <h2>API Keys</h2>
+            <button id="settings-close" class="modal-close">&times;</button>
+        </div>
+        <p class="modal-subtitle">Your keys are encrypted and stored only on the server, tied to your account.</p>
+
+        <div id="settings-error" class="error-message hidden"></div>
+
+        <div class="key-row" data-provider="gemini">
+            <div class="key-row-label">
+                <strong>Gemini</strong>
+                <span class="key-status" data-status="gemini">checking...</span>
+            </div>
+            <div class="key-row-connected hidden" data-connected-view="gemini">
+                <button data-replace="gemini">Replace existing API key</button>
+                <button data-remove="gemini" class="danger">Remove</button>
+            </div>
+            <div class="key-row-input hidden" data-input-view="gemini">
+                <input type="password" placeholder="Paste Gemini API key" data-key-input="gemini"/>
+                <button data-save="gemini">Save</button>
+                <button data-cancel="gemini" class="secondary">Cancel</button>
+            </div>
+        </div>
+
+        <div class="key-row" data-provider="openai">
+            <div class="key-row-label">
+                <strong>OpenAI</strong>
+                <span class="key-status" data-status="openai">checking...</span>
+            </div>
+            <div class="key-row-connected hidden" data-connected-view="openai">
+                <button data-replace="openai">Replace existing API key</button>
+                <button data-remove="openai" class="danger">Remove</button>
+            </div>
+            <div class="key-row-input hidden" data-input-view="openai">
+                <input type="password" placeholder="Paste OpenAI API key" data-key-input="openai"/>
+                <button data-save="openai">Save</button>
+                <button data-cancel="openai" class="secondary">Cancel</button>
+            </div>
+        </div>
+        <div class="key-row" data-provider="claude">
+            <div class="key-row-label">
+                <strong>Claude</strong>
+                <span class="key-status" data-status="claude">checking...</span>
+            </div>
+            <div class="key-row-connected hidden" data-connected-view="claude">
+                <button data-replace="claude">Replace existing API key</button>
+                <button data-remove="claude" class="danger">Remove</button>
+            </div>
+            <div class="key-row-input hidden" data-input-view="claude">
+                <input type="password" placeholder="Paste Claude API key" data-key-input="claude"/>
+                <input type="text" placeholder="Workspace ID (optional — only needed for multi-workspace keys)" data-workspace-input="claude"/>
+                <button data-save="claude">Save</button>
+                <button data-cancel="claude" class="secondary">Cancel</button>
+            </div>
+        </div>
+    </div>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.1.5/purify.min.js"></script>
+<script type="module" src="/js/main.js"></script>
+</body>
+</html>
