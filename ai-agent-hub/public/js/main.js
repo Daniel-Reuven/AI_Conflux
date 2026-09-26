@@ -7,11 +7,13 @@
 import { initTheme } from "./theme.js";
 import { initAuth } from "./auth.js";
 import { initSettings } from "./settings.js";
+import { initAbout } from "./about.js";
 import { initChat, onChatScreenShown } from "./chat.js";
 import { state } from "./state.js";
 
 initTheme();
 initSettings();
+initAbout();
 initChat();
 
 initAuth(

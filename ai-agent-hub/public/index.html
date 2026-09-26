@@ -54,6 +54,8 @@
         <p class="switch-text hidden" id="show-login-text">
             Have an account? <a href="#" id="show-login">Log in</a>
         </p>
+
+        <p class="switch-text"><a href="#" id="about-link-auth">About this project</a></p>
     </div>
 </div>
 
@@ -97,6 +99,7 @@
                     <option value="openai">OpenAI</option>
                     <option value="claude">Claude</option>
                 </select>
+                <a href="#" id="about-link">About</a>
                 <a href="#" id="settings-link">Settings</a>
                 <a href="#" id="logout-link">Log out</a>
             </div>
@@ -187,6 +190,49 @@
                 <button data-save="claude">Save</button>
                 <button data-cancel="claude" class="secondary">Cancel</button>
             </div>
+        </div>
+    </div>
+</div>
+
+<!-- About modal: non-technical overview of the project. Same
+     modal-overlay/modal-card pattern as Settings, opened from either
+     the auth screen or the chat header (see about.js). -->
+<div id="about-modal" class="modal-overlay hidden">
+    <div class="modal-card">
+        <div class="modal-header">
+            <h2>About AI Agent Hub</h2>
+            <button id="about-close" class="modal-close">&times;</button>
+        </div>
+        <p class="modal-subtitle">Chat with OpenAI, Gemini, and Claude — using your own keys, in one place.</p>
+
+        <div class="help-section">
+            <h3>What is this?</h3>
+            <p>AI Agent Hub is a single place to chat with different AI assistants — OpenAI, Google Gemini, and Anthropic Claude — instead of juggling separate apps or browser tabs. Pick an assistant, start talking, and switch between them whenever you like.</p>
+        </div>
+
+        <div class="help-section">
+            <h3>How it works</h3>
+            <ul>
+                <li>Choose an agent (OpenAI, Gemini, or Claude) from the dropdown in the chat screen.</li>
+                <li>Type a message and get a reply, just like any chat app.</li>
+                <li>Keep multiple conversations per agent, organized in the sidebar.</li>
+                <li>Not happy with one agent's answer? Use "Forward" to send it straight into a new or existing conversation with a different agent, and keep going from there.</li>
+            </ul>
+        </div>
+
+        <div class="help-section">
+            <h3>Your keys, your control</h3>
+            <p>AI Agent Hub doesn't provide AI access itself — you bring your own API key for each provider you want to use (sometimes called "BYOK", bring your own key). Your keys are encrypted before they're stored, are never shown back to you after saving, and are only ever used for your own requests.</p>
+        </div>
+
+        <div class="help-section">
+            <h3>Supported providers</h3>
+            <div class="provider-list">
+                <div class="provider-item"><strong>Gemini</strong> — Google's AI. A free API key is available through Google AI Studio.</div>
+                <div class="provider-item"><strong>OpenAI</strong> — Powers ChatGPT's models. Requires an OpenAI account with billing set up.</div>
+                <div class="provider-item"><strong>Claude</strong> — Anthropic's AI. Requires an Anthropic account with billing set up.</div>
+            </div>
+            <p>Each provider's key page and setup notes are also available inline — look for the small "i" next to each provider's name in Settings.</p>
         </div>
     </div>
 </div>

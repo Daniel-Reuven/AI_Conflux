@@ -1039,3 +1039,58 @@ transform: translateX(0);
    transition-duration: 0.001ms !important;
  }
 }
+
+/* --------------------------------------------------------------- */
+/* About modal content — reuses modal-overlay/modal-card. Headings  */
+/* here are h3 since the modal itself already has an h2.            */
+/* --------------------------------------------------------------- */
+
+.help-section {
+ margin-bottom: 1.5rem;
+}
+
+.help-section:last-child {
+ margin-bottom: 0;
+}
+
+.help-section h3 {
+ font-size: 0.875rem;
+ font-weight: 650;
+ color: var(--text);
+ margin: 0 0 0.5rem 0;
+}
+
+.help-section p {
+ color: var(--text-muted);
+ font-size: 0.875rem;
+ line-height: 1.6;
+ margin: 0 0 0.625rem 0;
+}
+
+.help-section ul {
+ margin: 0;
+ padding-left: 1.25rem;
+ color: var(--text-muted);
+ font-size: 0.875rem;
+ line-height: 1.7;
+}
+
+.provider-list {
+ display: flex;
+ flex-direction: column;
+ gap: 0.625rem;
+ margin-bottom: 0.625rem;
+}
+
+.provider-item {
+ background: var(--card-bg);
+ border: 1px solid var(--input-border);
+ border-radius: var(--radius-md);
+ padding: 0.75rem 1rem;
+ font-size: 0.8125rem;
+ color: var(--text-muted);
+}
+
+.provider-item strong {
+ color: var(--text);
+}
