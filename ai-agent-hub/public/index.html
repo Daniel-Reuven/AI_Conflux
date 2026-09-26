@@ -125,8 +125,14 @@
 
         <div class="key-row" data-provider="gemini">
             <div class="key-row-label">
-                <strong>Gemini</strong>
+                <span class="key-name">
+                    <strong>Gemini</strong>
+                    <button type="button" class="key-info-btn" data-info-toggle="gemini" aria-expanded="false" aria-controls="key-info-gemini" aria-label="How to get a Gemini API key">i</button>
+                </span>
                 <span class="key-status" data-status="gemini">checking...</span>
+            </div>
+            <div class="key-info-popover hidden" id="key-info-gemini">
+                Free via <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Google AI Studio</a> — sign in with a Google account and create a key. No billing required.
             </div>
             <div class="key-row-connected hidden" data-connected-view="gemini">
                 <button data-replace="gemini">Replace existing API key</button>
@@ -141,8 +147,14 @@
 
         <div class="key-row" data-provider="openai">
             <div class="key-row-label">
-                <strong>OpenAI</strong>
+                <span class="key-name">
+                    <strong>OpenAI</strong>
+                    <button type="button" class="key-info-btn" data-info-toggle="openai" aria-expanded="false" aria-controls="key-info-openai" aria-label="How to get an OpenAI API key">i</button>
+                </span>
                 <span class="key-status" data-status="openai">checking...</span>
+            </div>
+            <div class="key-info-popover hidden" id="key-info-openai">
+                Create a secret key at <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer">OpenAI Platform → API keys</a> — a separate account from ChatGPT, and billing must be set up before it works.
             </div>
             <div class="key-row-connected hidden" data-connected-view="openai">
                 <button data-replace="openai">Replace existing API key</button>
@@ -156,8 +168,14 @@
         </div>
         <div class="key-row" data-provider="claude">
             <div class="key-row-label">
-                <strong>Claude</strong>
+                <span class="key-name">
+                    <strong>Claude</strong>
+                    <button type="button" class="key-info-btn" data-info-toggle="claude" aria-expanded="false" aria-controls="key-info-claude" aria-label="How to get a Claude API key">i</button>
+                </span>
                 <span class="key-status" data-status="claude">checking...</span>
+            </div>
+            <div class="key-info-popover hidden" id="key-info-claude">
+                Create a key at <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener noreferrer">Anthropic Console → API Keys</a> — requires billing set up. Only add a Workspace ID below if your key spans multiple workspaces.
             </div>
             <div class="key-row-connected hidden" data-connected-view="claude">
                 <button data-replace="claude">Replace existing API key</button>
