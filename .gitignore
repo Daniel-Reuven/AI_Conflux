@@ -8,7 +8,7 @@ node_modules/
 # ============================
 # Wrangler's local dev/build cache — regenerated automatically, never needed in git
 .wrangler/
-/AI-Conflux/.wrangler
+/ai-conflux/.wrangler
 
 # Local secrets file used by `wrangler pages dev` / `wrangler dev` for local testing.
 # This is where SESSION_SECRET, ENCRYPTION_KEY, or provider API keys would live locally.
@@ -47,7 +47,7 @@ yarn-error.log*
 # ============================
 dist/
 .cache/
-/AI-Conflux/wrangler.toml
+/ai-conflux/wrangler.toml
 
 
 directory-tree.txt
