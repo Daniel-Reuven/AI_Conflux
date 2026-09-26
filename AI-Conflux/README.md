@@ -1,8 +1,8 @@
-# AI Agent Hub
+# AI Conflux
 
 A multi-agent AI chat interface hosted entirely on Cloudflare's free-tier services. Users select an AI provider (OpenAI, Google Gemini, Anthropic Claude), send text/files, and can forward results between agents. Each user brings their own API keys (BYOK), stored encrypted server-side.
 
-**Live URL:** https://ai-agent-hub-9fm.pages.dev
+**Live URL:** https://ai-conflux.pages.dev
 test alert 2
 ---
 
@@ -27,7 +27,7 @@ test alert 2
 ## Project structure (as of latest step)
 
 ```
-ai-agent-hub/
+AI-Conflux/
 ├── public/
 │   ├── index.html                  # auth screen (login/signup) + chat screen shell + settings modal
 │   ├── styles.css                  # dark/light theme via CSS vars, 150% base scale, toasts, markdown styling
@@ -79,7 +79,7 @@ Health check — proves Functions routing works. No auth required.
 
 **Test:**
 ```powershell
-Invoke-RestMethod -Uri "https://ai-agent-hub-9fm.pages.dev/api/ping" -Method GET
+Invoke-RestMethod -Uri "https://ai-conflux.pages.dev/api/ping" -Method GET
 ```
 **Expected:** `{"status":"ok","message":"...","timestamp":"..."}`
 
@@ -95,7 +95,7 @@ Sends a message to an agent adapter. Auto-fetches and decrypts the logged-in use
 
 **Test (dummy, no auth needed):**
 ```powershell
-Invoke-RestMethod -Uri "https://ai-agent-hub-9fm.pages.dev/api/chat" `
+Invoke-RestMethod -Uri "https://ai-conflux.pages.dev/api/chat" `
   -Method POST -ContentType "application/json" `
   -Body '{"agentId":"dummy","message":"hello world"}'
 ```
@@ -103,10 +103,10 @@ Invoke-RestMethod -Uri "https://ai-agent-hub-9fm.pages.dev/api/chat" `
 
 **Test (gemini + conversation history, requires login + saved key):**
 ```powershell
-$conv = Invoke-RestMethod -Uri "https://ai-agent-hub-9fm.pages.dev/api/conversations/create" `
+$conv = Invoke-RestMethod -Uri "https://ai-conflux.pages.dev/api/conversations/create" `
   -Method POST -WebSession $mySession
 
-Invoke-RestMethod -Uri "https://ai-agent-hub-9fm.pages.dev/api/chat" `
+Invoke-RestMethod -Uri "https://ai-conflux.pages.dev/api/chat" `
   -Method POST -ContentType "application/json" `
   -Body (@{ agentId = "gemini"; message = "Say hello in exactly 5 words."; conversationId = $conv.conversationId } | ConvertTo-Json) `
   -WebSession $mySession
@@ -127,7 +127,7 @@ Invoke-RestMethod -Uri "https://ai-agent-hub-9fm.pages.dev/api/chat" `
 
 **Test:**
 ```powershell
-Invoke-RestMethod -Uri "https://ai-agent-hub-9fm.pages.dev/api/conversations/create" `
+Invoke-RestMethod -Uri "https://ai-conflux.pages.dev/api/conversations/create" `
   -Method POST -WebSession $mySession
 ```
 **Expected:** `{"success":true,"conversationId":"..."}`
@@ -139,7 +139,7 @@ Invoke-RestMethod -Uri "https://ai-agent-hub-9fm.pages.dev/api/conversations/cre
 
 **Test:**
 ```powershell
-Invoke-RestMethod -Uri "https://ai-agent-hub-9fm.pages.dev/api/conversations/get?id=YOUR-CONVERSATION-ID" `
+Invoke-RestMethod -Uri "https://ai-conflux.pages.dev/api/conversations/get?id=YOUR-CONVERSATION-ID" `
   -Method GET -WebSession $mySession
 ```
 **Expected:** `{"success":true,"conversation":{"conversationId":"...","userId":"...","agentId":"...","messages":[...],"title":"...","createdAt":"..."}}`
@@ -153,7 +153,7 @@ Invoke-RestMethod -Uri "https://ai-agent-hub-9fm.pages.dev/api/conversations/get
 
 **Test:**
 ```powershell
-Invoke-RestMethod -Uri "https://ai-agent-hub-9fm.pages.dev/api/conversations/list?agentId=gemini" `
+Invoke-RestMethod -Uri "https://ai-conflux.pages.dev/api/conversations/list?agentId=gemini" `
   -Method GET -WebSession $mySession
 ```
 **Expected:** `{"success":true,"conversations":[{"conversationId":"...","agentId":"gemini","title":"...","createdAt":"...","updatedAt":"..."}, ...]}`
@@ -167,7 +167,7 @@ Invoke-RestMethod -Uri "https://ai-agent-hub-9fm.pages.dev/api/conversations/lis
 
 **Test:**
 ```powershell
-Invoke-RestMethod -Uri "https://ai-agent-hub-9fm.pages.dev/api/conversations/delete" `
+Invoke-RestMethod -Uri "https://ai-conflux.pages.dev/api/conversations/delete" `
   -Method POST -ContentType "application/json" `
   -Body '{"conversationId":"YOUR-CONVERSATION-ID"}' `
   -WebSession $mySession
@@ -183,7 +183,7 @@ Creates a new user account. Stores only a password hash + salt (never plaintext)
 
 **Test:**
 ```powershell
-Invoke-RestMethod -Uri "https://ai-agent-hub-9fm.pages.dev/api/auth/signup" `
+Invoke-RestMethod -Uri "https://ai-conflux.pages.dev/api/auth/signup" `
   -Method POST -ContentType "application/json" `
   -Body '{"username":"testuser2","password":"testpassword123"}' `
   -SessionVariable mySession
@@ -200,7 +200,7 @@ Verifies credentials, issues a fresh session cookie.
 
 **Test:**
 ```powershell
-Invoke-RestMethod -Uri "https://ai-agent-hub-9fm.pages.dev/api/auth/login" `
+Invoke-RestMethod -Uri "https://ai-conflux.pages.dev/api/auth/login" `
   -Method POST -ContentType "application/json" `
   -Body '{"username":"testuser2","password":"testpassword123"}' `
   -SessionVariable mySession
@@ -215,7 +215,7 @@ Returns the currently logged-in user based on the session cookie. This is the pa
 
 **Test:**
 ```powershell
-Invoke-RestMethod -Uri "https://ai-agent-hub-9fm.pages.dev/api/auth/me" `
+Invoke-RestMethod -Uri "https://ai-conflux.pages.dev/api/auth/me" `
   -Method GET -WebSession $mySession
 ```
 **Expected (logged in):** `{"success":true,"userId":"...","username":"..."}`
@@ -228,7 +228,7 @@ Clears the session cookie. Stateless — no KV changes (sessions aren't tracked 
 
 **Test:**
 ```powershell
-Invoke-RestMethod -Uri "https://ai-agent-hub-9fm.pages.dev/api/auth/logout" `
+Invoke-RestMethod -Uri "https://ai-conflux.pages.dev/api/auth/logout" `
   -Method POST -WebSession $mySession
 ```
 **Expected:** `{"success":true}`
@@ -242,7 +242,7 @@ Invoke-RestMethod -Uri "https://ai-agent-hub-9fm.pages.dev/api/auth/logout" `
 
 **Test:**
 ```powershell
-Invoke-RestMethod -Uri "https://ai-agent-hub-9fm.pages.dev/api/keys/save" `
+Invoke-RestMethod -Uri "https://ai-conflux.pages.dev/api/keys/save" `
   -Method POST -ContentType "application/json" `
   -Body '{"provider":"openai","apiKey":"sk-..."}' `
   -WebSession $mySession
@@ -256,7 +256,7 @@ Invoke-RestMethod -Uri "https://ai-agent-hub-9fm.pages.dev/api/keys/save" `
 
 **Test:**
 ```powershell
-Invoke-RestMethod -Uri "https://ai-agent-hub-9fm.pages.dev/api/keys/list" `
+Invoke-RestMethod -Uri "https://ai-conflux.pages.dev/api/keys/list" `
   -Method GET -WebSession $mySession
 ```
 **Expected:** `{"success":true,"providers":["openai"]}`
@@ -270,7 +270,7 @@ Invoke-RestMethod -Uri "https://ai-agent-hub-9fm.pages.dev/api/keys/list" `
 
 **Test:**
 ```powershell
-Invoke-RestMethod -Uri "https://ai-agent-hub-9fm.pages.dev/api/keys/delete" `
+Invoke-RestMethod -Uri "https://ai-conflux.pages.dev/api/keys/delete" `
   -Method POST -ContentType "application/json" `
   -Body '{"provider":"openai"}' `
   -WebSession $mySession
