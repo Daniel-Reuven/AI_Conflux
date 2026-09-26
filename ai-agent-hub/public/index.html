@@ -3,7 +3,10 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>AI Conflux</title>
+    <title>AI Agent Hub</title>
+    <!-- Inline SVG favicon (same hub mark as the in-app logo) — zero
+         extra network request, works in all current browsers. -->
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cline x1='16' y1='16' x2='8' y2='9' stroke='%23d1541f' stroke-width='2' stroke-linecap='round'/%3E%3Cline x1='16' y1='16' x2='24' y2='9' stroke='%23d1541f' stroke-width='2' stroke-linecap='round'/%3E%3Cline x1='16' y1='16' x2='16' y2='26' stroke='%23d1541f' stroke-width='2' stroke-linecap='round'/%3E%3Ccircle cx='8' cy='9' r='3' fill='%23d1541f'/%3E%3Ccircle cx='24' cy='9' r='3' fill='%23d1541f'/%3E%3Ccircle cx='16' cy='26' r='3' fill='%23d1541f'/%3E%3Ccircle cx='16' cy='16' r='6' fill='%23d1541f'/%3E%3C/svg%3E">
     <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
@@ -13,7 +16,21 @@
 <!-- Auth screen: shown when not logged in -->
 <div id="auth-screen" class="screen">
     <div class="auth-card">
-        <h1>AI Conflux</h1>
+        <!-- Brand lockup: hub-and-spoke mark + wordmark + one-line
+             description of what the product actually does. -->
+        <div class="brand-lockup">
+            <svg class="logo-icon" viewBox="0 0 32 32" aria-hidden="true">
+                <line class="hub-line" x1="16" y1="16" x2="8" y2="9"/>
+                <line class="hub-line" x1="16" y1="16" x2="24" y2="9"/>
+                <line class="hub-line" x1="16" y1="16" x2="16" y2="26"/>
+                <circle class="hub-node" cx="8" cy="9" r="3"/>
+                <circle class="hub-node" cx="24" cy="9" r="3"/>
+                <circle class="hub-node" cx="16" cy="26" r="3"/>
+                <circle class="hub-center" cx="16" cy="16" r="6"/>
+            </svg>
+            <span class="brand-wordmark">AI Agent Hub</span>
+            <p class="brand-tagline">Chat with OpenAI, Gemini, and Claude — using your own keys, in one place.</p>
+        </div>
         <div id="auth-error" class="error-message hidden"></div>
 
         <form id="login-form" data-form="login">
@@ -42,7 +59,23 @@
 
 <!-- Chat screen: shown when logged in -->
 <div id="chat-screen" class="screen hidden">
+    <!-- Mobile-only backdrop behind the off-canvas conversation drawer.
+         Clicking it closes the drawer (wired in chat.js). -->
+    <div id="sidebar-backdrop" class="sidebar-backdrop"></div>
+
     <div id="conversation-sidebar" class="conversation-sidebar">
+        <div class="sidebar-brand">
+            <svg class="logo-icon" viewBox="0 0 32 32" aria-hidden="true">
+                <line class="hub-line" x1="16" y1="16" x2="8" y2="9"/>
+                <line class="hub-line" x1="16" y1="16" x2="24" y2="9"/>
+                <line class="hub-line" x1="16" y1="16" x2="16" y2="26"/>
+                <circle class="hub-node" cx="8" cy="9" r="3"/>
+                <circle class="hub-node" cx="24" cy="9" r="3"/>
+                <circle class="hub-node" cx="16" cy="26" r="3"/>
+                <circle class="hub-center" cx="16" cy="16" r="6"/>
+            </svg>
+            <span>AI Agent Hub</span>
+        </div>
         <div class="sidebar-header">
             <span>Conversations</span>
             <a href="#" id="sidebar-new-chat">+ New</a>
@@ -51,7 +84,12 @@
     </div>
     <div class="chat-container">
         <div class="chat-header">
-            <span>Logged in as <strong id="user-username"></strong></span>
+            <div class="chat-header-left">
+                <!-- Hidden on desktop via CSS; shown under the mobile
+                     breakpoint to open/close the drawer. -->
+                <button id="sidebar-toggle" class="sidebar-toggle" type="button" aria-label="Toggle conversation list" aria-expanded="false">☰</button>
+                <span>Logged in as <strong id="user-username"></strong></span>
+            </div>
             <div class="chat-header-right">
                 <select id="agent-select">
                     <option value="dummy">Dummy (test)</option>
