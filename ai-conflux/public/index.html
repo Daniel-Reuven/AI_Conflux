@@ -2,7 +2,9 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <!-- interactive-widget=resizes-content: on Android the on-screen keyboard
+         shrinks the layout (so the input stays visible) instead of covering it. -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content">
     <title>AI Conflux</title>
     <!-- Inline SVG favicon (same hub mark as the in-app logo) — zero
          extra network request, works in all current browsers. -->
@@ -48,6 +50,14 @@
             <h2>Sign Up</h2>
             <input type="text" id="signup-username" placeholder="Username (3-32 chars, letters/numbers/_)" required/>
             <input type="password" id="signup-password" placeholder="Password (min 8 chars)" required/>
+            <!-- Terms consent: required both here (native `required`) and on
+                 the server (functions/api/auth/signup.js rejects signups
+                 without acceptedTerms === true). Opens /terms in a new tab
+                 so the half-filled form isn't lost. -->
+            <label class="terms-consent">
+                <input type="checkbox" id="signup-terms" required/>
+                <span>I agree to the <a href="/terms" target="_blank" rel="noopener noreferrer">Terms of Service</a></span>
+            </label>
             <button type="submit">Sign Up</button>
         </form>
 
@@ -55,7 +65,7 @@
             Have an account? <a href="#" id="show-login">Log in</a>
         </p>
 
-        <p class="switch-text"><a href="#" id="about-link-auth">About this project</a></p>
+        <p class="switch-text"><a href="#" id="about-link-auth">About this project</a> · <a href="/terms">Terms of Service</a></p>
     </div>
 </div>
 
@@ -88,20 +98,27 @@
         <div class="chat-header">
             <div class="chat-header-left">
                 <!-- Hidden on desktop via CSS; shown under the mobile
-                     breakpoint to open/close the drawer. -->
-                <button id="sidebar-toggle" class="sidebar-toggle" type="button" aria-label="Toggle conversation list" aria-expanded="false">☰</button>
-                <span>Logged in as <strong id="user-username"></strong></span>
+                     breakpoint to open/close the drawer (wired in chat.js). -->
+                <button id="sidebar-toggle" class="sidebar-toggle" type="button" aria-label="Toggle conversation list" aria-controls="conversation-sidebar" aria-expanded="false">☰</button>
+                <span class="user-label"><span class="user-label-prefix">Logged in as </span><strong id="user-username"></strong></span>
             </div>
             <div class="chat-header-right">
-                <select id="agent-select">
-                    <option value="dummy">Dummy (test)</option>
-                    <option value="gemini">Gemini</option>
-                    <option value="openai">OpenAI</option>
-                    <option value="claude">Claude</option>
-                </select>
-                <a href="#" id="about-link">About</a>
-                <a href="#" id="settings-link">Settings</a>
-                <a href="#" id="logout-link">Log out</a>
+                <div class="agent-controls">
+                    <select id="agent-select" aria-label="AI agent">
+                        <option value="dummy">Dummy (test)</option>
+                        <option value="gemini">Gemini</option>
+                        <option value="openai">OpenAI</option>
+                        <option value="claude">Claude</option>
+                    </select>
+                    <!-- Which saved key of the selected provider to use
+                         (filled by chat.js; hidden for Dummy). -->
+                    <select id="key-select" class="hidden" aria-label="API key"></select>
+                </div>
+                <nav class="header-links">
+                    <a href="#" id="about-link">About</a>
+                    <a href="#" id="settings-link">Settings</a>
+                    <a href="#" id="logout-link">Log out</a>
+                </nav>
             </div>
         </div>
 
@@ -109,88 +126,88 @@
 
         <div id="messages" class="messages"></div>
 
+        <!-- Message composer: rich-text editor (public/js/editor.js).
+             Formatting is converted to Markdown when sending. -->
         <form id="message-form" class="message-form">
-            <input type="text" id="message-input" placeholder="Type a message..." required autocomplete="off"/>
-            <button type="submit" id="send-button">Send</button>
+            <div id="editor-toolbar" class="editor-toolbar" role="toolbar" aria-label="Formatting">
+                <button type="button" data-cmd="bold" title="Bold (Ctrl+B)" aria-label="Bold"><b>B</b></button>
+                <button type="button" data-cmd="italic" title="Italic (Ctrl+I)" aria-label="Italic"><i>I</i></button>
+                <button type="button" data-cmd="code" title="Inline code" aria-label="Inline code">&lt;/&gt;</button>
+                <button type="button" data-cmd="codeblock" title="Code block" aria-label="Code block">{ }</button>
+                <button type="button" data-cmd="ul" title="Bulleted list" aria-label="Bulleted list">• List</button>
+                <button type="button" data-cmd="ol" title="Numbered list" aria-label="Numbered list">1. List</button>
+                <span class="editor-hint">Enter to send · Shift+Enter for a new line</span>
+            </div>
+            <div class="composer-row">
+                <div id="message-input" class="message-input" contenteditable="true" role="textbox"
+                     aria-multiline="true" aria-label="Message" data-placeholder="Type a message…"
+                     spellcheck="true"></div>
+                <button type="submit" id="send-button">Send</button>
+            </div>
         </form>
     </div>
 </div>
-<!-- Settings modal: manage per-provider API keys (BYOK) -->
+<!-- Settings modal: API keys (BYOK, several per provider) + account.
+     Rendered and wired by public/js/settings.js. -->
 <div id="settings-modal" class="modal-overlay hidden">
-    <div class="modal-card">
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="settings-title">
         <div class="modal-header">
-            <h2>API Keys</h2>
-            <button id="settings-close" class="modal-close">&times;</button>
+            <h2 id="settings-title">Settings</h2>
+            <button id="settings-close" class="modal-close" type="button" aria-label="Close settings">&times;</button>
         </div>
-        <p class="modal-subtitle">Your keys are encrypted and stored only on the server, tied to your account.</p>
 
         <div id="settings-error" class="error-message hidden"></div>
 
-        <div class="key-row" data-provider="gemini">
-            <div class="key-row-label">
-                <span class="key-name">
-                    <strong>Gemini</strong>
-                    <button type="button" class="key-info-btn" data-info-toggle="gemini" aria-expanded="false" aria-controls="key-info-gemini" aria-label="How to get a Gemini API key">i</button>
-                </span>
-                <span class="key-status" data-status="gemini">checking...</span>
-            </div>
-            <div class="key-info-popover hidden" id="key-info-gemini">
-                Free via <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Google AI Studio</a> — sign in with a Google account and create a key. No billing required.
-            </div>
-            <div class="key-row-connected hidden" data-connected-view="gemini">
-                <button data-replace="gemini">Replace existing API key</button>
-                <button data-remove="gemini" class="danger">Remove</button>
-            </div>
-            <div class="key-row-input hidden" data-input-view="gemini">
-                <input type="password" placeholder="Paste Gemini API key" data-key-input="gemini"/>
-                <button data-save="gemini">Save</button>
-                <button data-cancel="gemini" class="secondary">Cancel</button>
-            </div>
-        </div>
+        <section class="settings-section">
+            <h3>API keys</h3>
+            <p class="modal-subtitle">Keys are encrypted and stored only on the server, tied to your account. You can save several keys per provider and pick one in the chat header.</p>
 
-        <div class="key-row" data-provider="openai">
-            <div class="key-row-label">
-                <span class="key-name">
-                    <strong>OpenAI</strong>
-                    <button type="button" class="key-info-btn" data-info-toggle="openai" aria-expanded="false" aria-controls="key-info-openai" aria-label="How to get an OpenAI API key">i</button>
-                </span>
-                <span class="key-status" data-status="openai">checking...</span>
+            <div id="key-list" class="key-list"></div>
+
+            <button id="add-key-button" type="button" class="btn btn-primary btn-block">+ Add new provider</button>
+
+            <form id="add-key-form" class="add-key-form hidden" autocomplete="off">
+                <label class="field-label">Provider
+                    <select name="provider">
+                        <option value="">Choose a provider…</option>
+                        <option value="gemini">Gemini</option>
+                        <option value="openai">OpenAI</option>
+                        <option value="claude">Claude</option>
+                    </select>
+                </label>
+                <div class="form-stack hidden" data-provider-fields>
+                    <p class="key-info-popover" data-provider-info></p>
+                    <label class="field-label">Name
+                        <input type="text" name="label" maxlength="40"/>
+                    </label>
+                    <label class="field-label">API key
+                        <input type="password" name="apiKey"/>
+                    </label>
+                    <label class="field-label hidden" data-workspace-field>Workspace ID
+                        <input type="text" name="workspaceId" placeholder="Optional — only for multi-workspace keys"/>
+                    </label>
+                </div>
+                <div class="button-row">
+                    <button type="submit" class="btn btn-primary">Save key</button>
+                    <button type="button" class="btn btn-secondary" data-add-cancel>Cancel</button>
+                </div>
+            </form>
+        </section>
+
+        <section class="settings-section danger-zone">
+            <h3>Account</h3>
+            <p class="modal-subtitle">Deleting your account permanently removes your account, all saved API keys and all conversations. This can't be undone. See the <a href="/terms" target="_blank" rel="noopener noreferrer">Terms of Service</a>.</p>
+            <button id="delete-account-open" type="button" class="btn btn-danger">Delete account…</button>
+            <div id="delete-account-panel" class="form-stack hidden">
+                <label class="field-label">Confirm with your password
+                    <input type="password" id="delete-account-password" autocomplete="current-password"/>
+                </label>
+                <div class="button-row">
+                    <button id="delete-account-confirm" type="button" class="btn btn-danger">Delete my account permanently</button>
+                    <button id="delete-account-cancel" type="button" class="btn btn-secondary">Cancel</button>
+                </div>
             </div>
-            <div class="key-info-popover hidden" id="key-info-openai">
-                Create a secret key at <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer">OpenAI Platform → API keys</a> — a separate account from ChatGPT, and billing must be set up before it works.
-            </div>
-            <div class="key-row-connected hidden" data-connected-view="openai">
-                <button data-replace="openai">Replace existing API key</button>
-                <button data-remove="openai" class="danger">Remove</button>
-            </div>
-            <div class="key-row-input hidden" data-input-view="openai">
-                <input type="password" placeholder="Paste OpenAI API key" data-key-input="openai"/>
-                <button data-save="openai">Save</button>
-                <button data-cancel="openai" class="secondary">Cancel</button>
-            </div>
-        </div>
-        <div class="key-row" data-provider="claude">
-            <div class="key-row-label">
-                <span class="key-name">
-                    <strong>Claude</strong>
-                    <button type="button" class="key-info-btn" data-info-toggle="claude" aria-expanded="false" aria-controls="key-info-claude" aria-label="How to get a Claude API key">i</button>
-                </span>
-                <span class="key-status" data-status="claude">checking...</span>
-            </div>
-            <div class="key-info-popover hidden" id="key-info-claude">
-                Create a key at <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener noreferrer">Anthropic Console → API Keys</a> — requires billing set up. Only add a Workspace ID below if your key spans multiple workspaces.
-            </div>
-            <div class="key-row-connected hidden" data-connected-view="claude">
-                <button data-replace="claude">Replace existing API key</button>
-                <button data-remove="claude" class="danger">Remove</button>
-            </div>
-            <div class="key-row-input hidden" data-input-view="claude">
-                <input type="password" placeholder="Paste Claude API key" data-key-input="claude"/>
-                <input type="text" placeholder="Workspace ID (optional — only needed for multi-workspace keys)" data-workspace-input="claude"/>
-                <button data-save="claude">Save</button>
-                <button data-cancel="claude" class="secondary">Cancel</button>
-            </div>
-        </div>
+        </section>
     </div>
 </div>
 
@@ -215,14 +232,15 @@
             <ul>
                 <li>Choose an agent (OpenAI, Gemini, or Claude) from the dropdown in the chat screen.</li>
                 <li>Type a message and get a reply, just like any chat app.</li>
-                <li>Keep multiple conversations per agent, organized in the sidebar.</li>
+                <li>Keep multiple conversations per agent, organized in the sidebar (tap ☰ on a phone).</li>
+                <li>Write with formatting — bold, lists, code — and multiple lines; it's sent as Markdown.</li>
                 <li>Not happy with one agent's answer? Use "Forward" to send it straight into a new or existing conversation with a different agent, and keep going from there.</li>
             </ul>
         </div>
 
         <div class="help-section">
             <h3>Your keys, your control</h3>
-            <p>AI Conflux doesn't provide AI access itself — you bring your own API key for each provider you want to use (sometimes called "BYOK", bring your own key). Your keys are encrypted before they're stored, are never shown back to you after saving, and are only ever used for your own requests.</p>
+            <p>AI Conflux doesn't provide AI access itself — you bring your own API key for each provider you want to use (sometimes called "BYOK", bring your own key). You can save several keys per provider (say, a personal and a work key) and choose which one to use in the chat header. Your keys are encrypted before they're stored, are never shown back to you after saving, and are only ever used for your own requests.</p>
         </div>
 
         <div class="help-section">
@@ -232,12 +250,21 @@
                 <div class="provider-item"><strong>OpenAI</strong> — Powers ChatGPT's models. Requires an OpenAI account with billing set up.</div>
                 <div class="provider-item"><strong>Claude</strong> — Anthropic's AI. Requires an Anthropic account with billing set up.</div>
             </div>
-            <p>Each provider's key page and setup notes are also available inline — look for the small "i" next to each provider's name in Settings.</p>
+            <p>Where to get each key is shown in Settings when you choose "Add new provider".</p>
+        </div>
+
+        <div class="help-section">
+            <h3>Terms of Service</h3>
+            <p>Using AI Conflux means agreeing to our <a href="/terms" target="_blank" rel="noopener noreferrer">Terms of Service</a> — including how your keys and conversations are stored, and that messages are sent to the AI provider you choose.</p>
         </div>
     </div>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.1.5/purify.min.js"></script>
+<!-- Turndown (HTML -> Markdown, MIT) + its GFM plugin: used by the rich-text
+     message editor (public/js/editor.js) to send formatted input as Markdown. -->
+<script src="https://cdn.jsdelivr.net/npm/turndown@7.2.4/dist/turndown.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/turndown-plugin-gfm@1.0.2/dist/turndown-plugin-gfm.js"></script>
 <script type="module" src="/js/main.js"></script>
 </body>
 </html>

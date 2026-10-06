@@ -1,171 +1,312 @@
 // public/js/settings.js
 //
-// API key settings modal (save/replace/cancel/remove per provider),
-// plus the per-provider "i" info button that reveals a brief
-// explanation of how to get that provider's API key (added in the
-// Task-2 design pass). Self-contained - call initSettings() once on
-// page load.
+// Settings modal: API keys + account. Self-contained - call
+// initSettings() once on page load.
+//
+// API keys (several per provider are allowed):
+//   - The list shows every saved key: provider, name, how many
+//     conversations used it, and Edit / Remove buttons. Keys themselves
+//     are never shown (the server never returns them).
+//   - "+ Add new provider" opens a form: pick the provider type first,
+//     then the matching fields appear (name, API key, and a Workspace ID
+//     field for Claude only) plus where-to-get-a-key help.
+//   - Edit: rename a key and/or paste a replacement key (same id, so its
+//     conversations stay linked).
+//   - Remove: if the key was used in conversations, asks whether to
+//     delete those conversations too, or keep them (they keep working
+//     with another key of the same provider).
+//   After any change, keys.js notifyKeysChanged() lets chat.js refresh.
+//
+// Account: "Delete account" asks for the password, then calls
+// POST /api/auth/delete-account (removes ALL of the user's data from KV)
+// and reloads the page, which lands on the login screen.
 
-const PROVIDERS = ["gemini", "openai", "claude"];
+import { PROVIDER_META, fetchKeys, getCachedKeys, notifyKeysChanged } from "./keys.js";
+import { showToast } from "./toast.js";
 
-export function initSettings() {
 const settingsModal = document.getElementById("settings-modal");
 const settingsError = document.getElementById("settings-error");
+const keyListEl = document.getElementById("key-list");
+const addButton = document.getElementById("add-key-button");
+const addForm = document.getElementById("add-key-form");
 
 function showSettingsError(message) {
-settingsError.textContent = message;
-settingsError.classList.remove("hidden");
+  settingsError.textContent = message;
+  settingsError.classList.remove("hidden");
 }
 
 function clearSettingsError() {
-settingsError.classList.add("hidden");
+  settingsError.classList.add("hidden");
 }
 
-async function refreshKeyStatuses() {
-const res = await fetch("/api/keys/list", { credentials: "include" });
-const data = await res.json();
-if (!data.success) {
-  showSettingsError(data.error || "Could not load key status");
-  return;
-}
-
-PROVIDERS.forEach((provider) => {
-  const statusEl = document.querySelector(`[data-status="${provider}"]`);
-  const connectedViewEl = document.querySelector(`[data-connected-view="${provider}"]`);
-  const inputViewEl = document.querySelector(`[data-input-view="${provider}"]`);
-  const connected = data.providers.includes(provider);
-
-  statusEl.textContent = connected ? "Connected" : "Not connected";
-  statusEl.setAttribute("data-connected", connected ? "true" : "false");
-
-  if (connected) {
-    connectedViewEl.classList.remove("hidden");
-    inputViewEl.classList.add("hidden");
-  } else {
-    connectedViewEl.classList.add("hidden");
-    inputViewEl.classList.remove("hidden");
-  }
-});
-}
-
-// --- "How to get a key" info popovers -------------------------------
-// Tap-to-toggle (not hover-only) so it works on touch devices too.
-// Only one popover is open at a time.
-
-function closeAllInfoPopovers() {
- document.querySelectorAll(".key-info-popover").forEach((el) => el.classList.add("hidden"));
- document.querySelectorAll("[data-info-toggle]").forEach((btn) => btn.setAttribute("aria-expanded", "false"));
-}
-
-document.querySelectorAll("[data-info-toggle]").forEach((button) => {
- button.addEventListener("click", (e) => {
-   e.stopPropagation();
-   const provider = button.getAttribute("data-info-toggle");
-   const popover = document.getElementById(`key-info-${provider}`);
-   const isOpen = !popover.classList.contains("hidden");
-   closeAllInfoPopovers();
-   if (!isOpen) {
-     popover.classList.remove("hidden");
-     button.setAttribute("aria-expanded", "true");
-   }
- });
-});
-
-document.addEventListener("click", (e) => {
- if (!e.target.closest(".key-info-popover") && !e.target.closest("[data-info-toggle]")) {
-   closeAllInfoPopovers();
- }
-});
-
-document.addEventListener("keydown", (e) => {
- if (e.key === "Escape") closeAllInfoPopovers();
-});
-
-document.getElementById("settings-link").addEventListener("click", (e) => {
-e.preventDefault();
-clearSettingsError();
-settingsModal.classList.remove("hidden");
-refreshKeyStatuses();
-});
-
-document.getElementById("settings-close").addEventListener("click", () => {
-settingsModal.classList.add("hidden");
-closeAllInfoPopovers();
-});
-
-settingsModal.addEventListener("click", (e) => {
-if (e.target === settingsModal) settingsModal.classList.add("hidden");
-});
-
-document.querySelectorAll("[data-save]").forEach((button) => {
- button.addEventListener("click", async () => {
-   const provider = button.getAttribute("data-save");
-   const input = document.querySelector(`[data-key-input="${provider}"]`);
-   const apiKey = input.value.trim();
-
-   // Workspace ID field only exists for Claude's row - optional chaining
-   // means this is simply undefined for other providers.
-   const workspaceInput = document.querySelector(`[data-workspace-input="${provider}"]`);
-   const workspaceId = workspaceInput ? workspaceInput.value.trim() : undefined;
-
-   if (!apiKey) {
-     showSettingsError("Enter a key before saving");
-     return;
-   }
-
-   clearSettingsError();
-   const res = await fetch("/api/keys/save", {
-     method: "POST",
-     headers: { "Content-Type": "application/json" },
-     credentials: "include",
-     body: JSON.stringify({ provider, apiKey, workspaceId: workspaceId || undefined }),
-   });
-   const data = await res.json();
-
-   if (data.success) {
-     input.value = "";
-     if (workspaceInput) workspaceInput.value = "";
-     refreshKeyStatuses();
-   } else {
-     showSettingsError(data.error || "Could not save key");
-   }
- });
-});
-
-document.querySelectorAll("[data-remove]").forEach((button) => {
-button.addEventListener("click", async () => {
-  const provider = button.getAttribute("data-remove");
-  clearSettingsError();
-
-  const res = await fetch("/api/keys/delete", {
+async function postJson(url, body) {
+  const res = await fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     credentials: "include",
-    body: JSON.stringify({ provider }),
+    body: JSON.stringify(body),
   });
-  const data = await res.json();
+  return res.json();
+}
 
-  if (data.success) {
-    refreshKeyStatuses();
-  } else {
-    showSettingsError(data.error || "Could not remove key");
+// Small DOM helper: el("button", { className: "x", type: "button" }, "Text")
+function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  Object.entries(props).forEach(([k, v]) => {
+    if (k === "dataset") Object.assign(node.dataset, v);
+    else if (k in node) node[k] = v;
+    else node.setAttribute(k, v);
+  });
+  children.flat().forEach((c) => node.append(c));
+  return node;
+}
+
+function pluralConversations(n) {
+  return `${n} conversation${n === 1 ? "" : "s"}`;
+}
+
+// ------------------------------------------------------------- key list
+
+function renderKeyList() {
+  const keys = getCachedKeys();
+  keyListEl.innerHTML = "";
+
+  if (keys.length === 0) {
+    keyListEl.append(el("p", { className: "key-list-empty" },
+      "No API keys yet. Add one to start chatting — Gemini keys are free."));
+    return;
   }
-});
-});
 
-document.querySelectorAll("[data-replace]").forEach((button) => {
-button.addEventListener("click", () => {
-  const provider = button.getAttribute("data-replace");
-  document.querySelector(`[data-connected-view="${provider}"]`).classList.add("hidden");
-  document.querySelector(`[data-input-view="${provider}"]`).classList.remove("hidden");
-});
-});
+  keys.forEach((key) => keyListEl.append(buildKeyRow(key)));
+}
 
-document.querySelectorAll("[data-cancel]").forEach((button) => {
-button.addEventListener("click", () => {
-  const provider = button.getAttribute("data-cancel");
-  document.querySelector(`[data-key-input="${provider}"]`).value = "";
-  refreshKeyStatuses();
-});
-});
+function buildKeyRow(key) {
+  const meta = PROVIDER_META[key.provider] || { label: key.provider };
+  const row = el("div", { className: "key-row" });
+
+  const head = el("div", { className: "key-row-head" },
+    el("span", { className: "provider-badge", dataset: { provider: key.provider } }, meta.label),
+    el("span", { className: "key-row-name" }, key.label),
+  );
+  const details = [key.conversationCount ? `Used in ${pluralConversations(key.conversationCount)}` : "Not used yet"];
+  if (key.hasWorkspaceId) details.push("Workspace ID set");
+  const sub = el("p", { className: "key-row-meta" }, details.join(" · "));
+
+  const actions = el("div", { className: "key-row-actions" });
+  const editBtn = el("button", { type: "button", className: "btn btn-secondary" }, "Edit");
+  const removeBtn = el("button", { type: "button", className: "btn btn-danger" }, "Remove");
+  actions.append(editBtn, removeBtn);
+
+  const panel = el("div", { className: "key-row-panel hidden" });
+
+  editBtn.addEventListener("click", () => {
+    panel.replaceChildren(buildEditPanel(key, () => panel.classList.add("hidden")));
+    panel.classList.toggle("hidden");
+  });
+  removeBtn.addEventListener("click", () => {
+    panel.replaceChildren(buildRemovePanel(key, () => panel.classList.add("hidden")));
+    panel.classList.remove("hidden");
+  });
+
+  row.append(head, sub, actions, panel);
+  return row;
+}
+
+function buildEditPanel(key, close) {
+  const meta = PROVIDER_META[key.provider] || {};
+  const nameInput = el("input", { type: "text", value: key.label, maxLength: 40, placeholder: "Name" });
+  const keyInput = el("input", { type: "password", placeholder: "New API key (leave empty to keep the current one)", autocomplete: "off" });
+  const wsInput = meta.hasWorkspace
+    ? el("input", { type: "text", placeholder: "Workspace ID (optional — multi-workspace keys only)" })
+    : null;
+
+  const save = el("button", { type: "button", className: "btn btn-primary" }, "Save");
+  const cancel = el("button", { type: "button", className: "btn btn-secondary" }, "Cancel");
+  cancel.addEventListener("click", close);
+  save.addEventListener("click", async () => {
+    clearSettingsError();
+    const body = { keyId: key.id, label: nameInput.value };
+    if (keyInput.value.trim()) {
+      body.apiKey = keyInput.value.trim();
+      if (wsInput) body.workspaceId = wsInput.value.trim();
+    }
+    save.disabled = true;
+    const data = await postJson("/api/keys/save", body);
+    save.disabled = false;
+    if (!data.success) return showSettingsError(data.error || "Could not save");
+    showToast("Key updated");
+    await refreshKeys();
+  });
+
+  return el("div", { className: "form-stack" },
+    el("label", { className: "field-label" }, "Name", nameInput),
+    el("label", { className: "field-label" }, "Replace key", keyInput),
+    wsInput ? el("label", { className: "field-label" }, "Workspace ID", wsInput) : "",
+    el("div", { className: "button-row" }, save, cancel),
+  );
+}
+
+function buildRemovePanel(key, close) {
+  const count = key.conversationCount || 0;
+  const cancel = el("button", { type: "button", className: "btn btn-secondary" }, "Cancel");
+  cancel.addEventListener("click", close);
+
+  async function remove(deleteConversations, button) {
+    clearSettingsError();
+    button.disabled = true;
+    const data = await postJson("/api/keys/delete", { keyId: key.id, deleteConversations });
+    button.disabled = false;
+    if (!data.success) return showSettingsError(data.error || "Could not remove key");
+    const n = data.deletedConversationIds?.length || 0;
+    showToast(n ? `Key and ${pluralConversations(n)} deleted` : "Key removed");
+    await refreshKeys({ deletedConversationIds: data.deletedConversationIds || [] });
+  }
+
+  if (count === 0) {
+    const confirmBtn = el("button", { type: "button", className: "btn btn-danger" }, "Remove key");
+    confirmBtn.addEventListener("click", () => remove(false, confirmBtn));
+    return el("div", { className: "form-stack" },
+      el("p", { className: "panel-text" }, `Remove “${key.label}”? Also revoke it in the provider's console if it may have leaked.`),
+      el("div", { className: "button-row" }, confirmBtn, cancel),
+    );
+  }
+
+  const withConvs = el("button", { type: "button", className: "btn btn-danger" }, `Remove key + ${pluralConversations(count)}`);
+  const keyOnly = el("button", { type: "button", className: "btn btn-secondary" }, "Remove key only");
+  withConvs.addEventListener("click", () => remove(true, withConvs));
+  keyOnly.addEventListener("click", () => remove(false, keyOnly));
+
+  return el("div", { className: "form-stack" },
+    el("p", { className: "panel-text" },
+      `“${key.label}” was used in ${pluralConversations(count)}. Delete those conversations too? ` +
+      "This can't be undone. If you keep them, they keep working with another key for this provider."),
+    el("div", { className: "button-row" }, withConvs, keyOnly, cancel),
+  );
+}
+
+// ------------------------------------------------------- add-key form
+
+function resetAddForm() {
+  addForm.reset();
+  addForm.querySelector("[data-provider-fields]").classList.add("hidden");
+  addForm.classList.add("hidden");
+  addButton.classList.remove("hidden");
+}
+
+function onProviderChosen() {
+  const provider = addForm.elements.provider.value;
+  const meta = PROVIDER_META[provider];
+  const fields = addForm.querySelector("[data-provider-fields]");
+  if (!meta) {
+    fields.classList.add("hidden");
+    return;
+  }
+  fields.classList.remove("hidden");
+  addForm.querySelector("[data-provider-info]").innerHTML = meta.infoHtml; // static, trusted text
+  addForm.querySelector("[data-workspace-field]").classList.toggle("hidden", !meta.hasWorkspace);
+  addForm.elements.label.placeholder = `Name (optional), e.g. “Personal ${meta.label}”`;
+  addForm.elements.apiKey.placeholder = `Paste ${meta.label} API key`;
+  addForm.elements.apiKey.focus();
+}
+
+async function submitAddForm(e) {
+  e.preventDefault();
+  clearSettingsError();
+  const provider = addForm.elements.provider.value;
+  const apiKey = addForm.elements.apiKey.value.trim();
+  if (!PROVIDER_META[provider]) return showSettingsError("Choose a provider first");
+  if (!apiKey) return showSettingsError("Paste the API key before saving");
+
+  const body = { provider, apiKey, label: addForm.elements.label.value };
+  if (PROVIDER_META[provider].hasWorkspace) body.workspaceId = addForm.elements.workspaceId.value.trim();
+
+  const submit = addForm.querySelector('button[type="submit"]');
+  submit.disabled = true;
+  const data = await postJson("/api/keys/save", body);
+  submit.disabled = false;
+  if (!data.success) return showSettingsError(data.error || "Could not save key");
+
+  showToast(`Saved “${data.key.label}”`);
+  resetAddForm();
+  await refreshKeys();
+}
+
+// ------------------------------------------------------ account deletion
+
+function initAccountDeletion() {
+  const openBtn = document.getElementById("delete-account-open");
+  const panel = document.getElementById("delete-account-panel");
+  const password = document.getElementById("delete-account-password");
+  const confirmBtn = document.getElementById("delete-account-confirm");
+
+  openBtn.addEventListener("click", () => {
+    panel.classList.remove("hidden");
+    openBtn.classList.add("hidden");
+    password.focus();
+  });
+  document.getElementById("delete-account-cancel").addEventListener("click", () => {
+    panel.classList.add("hidden");
+    openBtn.classList.remove("hidden");
+    password.value = "";
+  });
+  confirmBtn.addEventListener("click", async () => {
+    clearSettingsError();
+    if (!password.value) return showSettingsError("Enter your password to confirm");
+    confirmBtn.disabled = true;
+    const data = await postJson("/api/auth/delete-account", { password: password.value });
+    confirmBtn.disabled = false;
+    if (!data.success) return showSettingsError(data.error || "Could not delete account");
+    password.value = "";
+    showToast("Account and all data deleted");
+    setTimeout(() => window.location.reload(), 900);
+  });
+}
+
+// ----------------------------------------------------------------- init
+
+async function refreshKeys(changeDetail) {
+  const data = await fetchKeys();
+  if (!data.success) {
+    showSettingsError(data.error || "Could not load your keys");
+    return;
+  }
+  renderKeyList();
+  if (changeDetail !== undefined) notifyKeysChanged(changeDetail);
+}
+
+function openSettings() {
+  clearSettingsError();
+  resetAddForm();
+  settingsModal.classList.remove("hidden");
+  refreshKeys();
+}
+
+function closeSettings() {
+  settingsModal.classList.add("hidden");
+}
+
+export function initSettings() {
+  document.getElementById("settings-link").addEventListener("click", (e) => {
+    e.preventDefault();
+    openSettings();
+  });
+  document.getElementById("settings-close").addEventListener("click", closeSettings);
+  settingsModal.addEventListener("click", (e) => {
+    if (e.target === settingsModal) closeSettings();
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !settingsModal.classList.contains("hidden")) closeSettings();
+  });
+
+  addButton.addEventListener("click", () => {
+    clearSettingsError();
+    addButton.classList.add("hidden");
+    addForm.classList.remove("hidden");
+    addForm.elements.provider.focus();
+  });
+  addForm.elements.provider.addEventListener("change", onProviderChosen);
+  addForm.querySelector("[data-add-cancel]").addEventListener("click", resetAddForm);
+  addForm.addEventListener("submit", submitAddForm);
+
+  initAccountDeletion();
 }

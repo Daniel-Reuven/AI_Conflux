@@ -8,7 +8,11 @@
 // switching mid-thread). Stored in KV as:
 //   conversation:{conversationId} -> { userId, agentId, messages: [], title, createdAt }
 // Lightweight per-user index for fast sidebar listing:
-//   userconversations:{userId} -> [{ conversationId, agentId, title, createdAt, updatedAt }, ...]
+//   userconversations:{userId} -> [{ conversationId, agentId, title, createdAt, updatedAt, keyIds }, ...]
+// keyIds starts empty and is filled in by api/chat.js with every saved
+// API key the conversation is used with (an EMPTY array, rather than a
+// missing field, marks it as created after multi-key support - see
+// functions/_keys/keystore.js).
 
 import { requireAuth } from "../../_auth/requireAuth.js";
 import { getAgent } from "../../_agents/index.js";
@@ -45,6 +49,7 @@ export async function onRequestPost(context) {
    messages: [],
    title: null,
    createdAt: now,
+   keyIds: [],
  };
 
  await env.USERS_KV.put(`conversation:${conversationId}`, JSON.stringify(conversation));
@@ -52,7 +57,7 @@ export async function onRequestPost(context) {
  const indexKey = `userconversations:${session.userId}`;
  const existingIndexRaw = await env.USERS_KV.get(indexKey);
  const existingIndex = existingIndexRaw ? JSON.parse(existingIndexRaw) : [];
- existingIndex.unshift({ conversationId, agentId, title: null, createdAt: now, updatedAt: now });
+ existingIndex.unshift({ conversationId, agentId, title: null, createdAt: now, updatedAt: now, keyIds: [] });
  await env.USERS_KV.put(indexKey, JSON.stringify(existingIndex));
 
  return json({ success: true, conversationId, agentId });

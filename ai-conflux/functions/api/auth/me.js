@@ -1,31 +1,25 @@
 // functions/api/auth/me.js
-   //
-   // GET /api/auth/me
-   // Reads the session cookie, verifies its signature, and returns the
-   // logged-in user's info. Returns 401 if no valid session exists.
+//
+// GET /api/auth/me
+// Returns the logged-in user's info, or 401. Uses the shared requireAuth
+// guard, so a valid-looking cookie for a deleted account is rejected too.
 
-   import { verifySessionToken } from "../../_auth/session.js";
-   import { getSessionTokenFromRequest } from "../../_auth/cookies.js";
+import { requireAuth } from "../../_auth/requireAuth.js";
 
-   export async function onRequestGet(context) {
-     const { request, env } = context;
+export async function onRequestGet(context) {
+  const { request, env } = context;
 
-     const token = getSessionTokenFromRequest(request);
-     if (!token) {
-       return json({ success: false, error: "Not logged in" }, 401);
-     }
+  const session = await requireAuth(request, env);
+  if (!session) {
+    return json({ success: false, error: "Not logged in" }, 401);
+  }
 
-     const payload = await verifySessionToken(token, env.SESSION_SECRET);
-     if (!payload) {
-       return json({ success: false, error: "Invalid or expired session" }, 401);
-     }
+  return json({ success: true, userId: session.userId, username: session.username });
+}
 
-     return json({ success: true, userId: payload.userId, username: payload.username });
-   }
-
-   function json(obj, status = 200) {
-     return new Response(JSON.stringify(obj), {
-       status,
-       headers: { "Content-Type": "application/json" },
-     });
-   }
+function json(obj, status = 200) {
+  return new Response(JSON.stringify(obj), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}

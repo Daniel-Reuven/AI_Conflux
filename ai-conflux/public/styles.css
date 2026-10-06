@@ -19,6 +19,11 @@
      new-message entrance (NOT history reload), modal open, and the
      mobile drawer slide. See the "Deliberate motion" section near
      the bottom. Respects prefers-reduced-motion.
+   - MOBILE: everything phone-specific lives in ONE block at the very end
+     of this file ("Mobile & touch"), so it always wins the cascade. It
+     drops the 24px base to 17px (the whole rem-based UI scales with it),
+     keeps form controls at 16px (stops iOS zooming on focus), uses
+     dynamic viewport units (100dvh) and turns the sidebar into a drawer.
    ------------------------------------------------------------- */
 
 :root {
@@ -118,7 +123,8 @@ a:focus-visible,
 button:focus-visible,
 input:focus-visible,
 select:focus-visible,
-[tabindex]:focus-visible {
+[tabindex]:focus-visible,
+[contenteditable="true"]:focus-visible {
  outline: none;
  box-shadow: var(--focus-ring);
  border-radius: var(--radius-sm);
@@ -307,6 +313,7 @@ button[type="submit"]:active { transform: scale(0.985); }
  max-width: 44rem;
  margin: 0 auto;
  height: 100vh;
+ height: 100dvh; /* mobile: excludes the browser's address bar */
  padding: 1rem;
 }
 
@@ -320,12 +327,22 @@ button[type="submit"]:active { transform: scale(0.985); }
  font-size: 0.875rem;
  flex-wrap: wrap;
  gap: 0.5rem;
+ /* The theme toggle is position:fixed in the top-right corner; keep the
+    header's right end clear of it on every screen size. */
+ padding-right: 3.25rem;
 }
 
 .chat-header-left {
  display: flex;
  align-items: center;
  gap: 0.625rem;
+ min-width: 0;
+}
+
+.user-label {
+ white-space: nowrap;
+ overflow: hidden;
+ text-overflow: ellipsis;
 }
 
 /* Hamburger — hidden on desktop, shown once the sidebar becomes an
@@ -348,13 +365,28 @@ button[type="submit"]:active { transform: scale(0.985); }
 .chat-header-right {
  display: flex;
  align-items: center;
+ flex-wrap: wrap;
  gap: 0.75rem;
 }
+
+.agent-controls,
+.header-links {
+ display: flex;
+ align-items: center;
+ gap: 0.5rem;
+}
+
+.header-links { gap: 0.75rem; }
 
 .chat-header-right a { color: var(--accent); text-decoration: none; }
 .chat-header-right a:hover { text-decoration: underline; }
 
-#agent-select {
+#key-select { max-width: 11rem; }
+#key-select:disabled { color: var(--text-muted); }
+
+#agent-select,
+#key-select,
+.add-key-form select {
  padding: 0.375rem 0.5rem;
  border-radius: var(--radius-sm);
  border: 1px solid var(--input-border);
@@ -378,8 +410,8 @@ button[type="submit"]:active { transform: scale(0.985); }
  border-radius: var(--radius-lg);
  font-size: 0.875rem;
  line-height: 1.4;
- word-wrap: break-word;
- white-space: pre-wrap;
+ overflow-wrap: anywhere;
+ min-width: 0;
 }
 
 .message.user {
@@ -408,19 +440,109 @@ button[type="submit"]:active { transform: scale(0.985); }
 
 .message-form {
  display: flex;
- gap: 0.5rem;
- padding-top: 0.75rem;
+ flex-direction: column;
+ gap: 0.375rem;
+ padding-top: 0.625rem;
  border-top: 1px solid var(--input-border);
 }
 
-.message-form input {
- flex: 1;
- margin-bottom: 0;
+.editor-toolbar {
+ display: flex;
+ align-items: center;
+ gap: 0.25rem;
+ overflow-x: auto;
+ scrollbar-width: none;
+}
+.editor-toolbar::-webkit-scrollbar { display: none; }
+
+.editor-toolbar button {
+ flex-shrink: 0;
+ min-width: 1.75rem;
+ height: 1.5rem;
+ padding: 0 0.4rem;
+ background: transparent;
+ border: 1px solid transparent;
+ border-radius: var(--radius-sm);
+ color: var(--text-muted);
+ font-size: 0.6875rem;
+ cursor: pointer;
+}
+.editor-toolbar button:hover { color: var(--text); border-color: var(--input-border); }
+.editor-toolbar button[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
+.editor-toolbar button:disabled { opacity: 0.4; cursor: not-allowed; }
+
+.editor-hint {
+ margin-left: auto;
+ padding-left: 0.5rem;
+ font-size: 0.625rem;
+ color: var(--text-muted);
+ white-space: nowrap;
 }
 
-.message-form button {
+.composer-row {
+ display: flex;
+ align-items: flex-end;
+ gap: 0.5rem;
+}
+
+/* The editor itself: a contenteditable box that grows with its content
+   up to ~40% of the screen, then scrolls. */
+.message-input {
+ flex: 1;
+ min-width: 0;
+ min-height: 2.25rem;
+ max-height: 40vh;
+ max-height: 40dvh;
+ overflow-y: auto;
+ padding: 0.5rem 0.75rem;
+ border: 1px solid var(--input-border);
+ border-radius: var(--radius-md);
+ background: var(--input-bg);
+ color: var(--text);
+ font-size: 0.875rem;
+ line-height: 1.45;
+ overflow-wrap: anywhere;
+ cursor: text;
+ transition: border-color 0.15s ease;
+}
+.message-input:focus { outline: none; border-color: var(--accent); }
+.message-input[data-empty="true"]::before {
+ content: attr(data-placeholder);
+ color: var(--text-muted);
+ pointer-events: none;
+}
+.message-input[aria-disabled="true"] { opacity: 0.55; cursor: not-allowed; }
+.message-input p { margin: 0 0 0.375rem; }
+.message-input ul, .message-input ol { margin: 0.125rem 0 0.375rem; padding-left: 1.25rem; }
+.message-input code {
+ background: var(--card-bg);
+ padding: 0.05rem 0.3rem;
+ border-radius: 0.25rem;
+ font-size: 0.85em;
+}
+.message-input pre {
+ background: var(--card-bg);
+ padding: 0.5rem 0.625rem;
+ border-radius: var(--radius-sm);
+ margin: 0.25rem 0;
+ white-space: pre-wrap;
+}
+.message-input pre code { background: none; padding: 0; }
+.message-input a { color: var(--accent); }
+.message-input table { border-collapse: collapse; margin: 0.25rem 0; }
+.message-input th, .message-input td { border: 1px solid var(--input-border); padding: 0.2rem 0.45rem; }
+.message-input blockquote {
+ margin: 0.25rem 0;
+ padding-left: 0.625rem;
+ border-left: 0.1875rem solid var(--input-border);
+ color: var(--text-muted);
+}
+
+.message-form .composer-row button {
  width: auto;
+ height: 2.25rem;
  padding: 0 1.25rem;
+ flex-shrink: 0;
  background: var(--accent);
  color: white;
  border: none;
@@ -431,9 +553,9 @@ button[type="submit"]:active { transform: scale(0.985); }
  transition: background 0.15s ease, transform 0.1s ease;
 }
 
-.message-form button:hover { background: var(--accent-hover); }
-.message-form button:active { transform: scale(0.97); }
-.message-form button:disabled { opacity: 0.6; cursor: not-allowed; transform: none; }
+.message-form .composer-row button:hover { background: var(--accent-hover); }
+.message-form .composer-row button:active { transform: scale(0.97); }
+.message-form .composer-row button:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
 
 /* Settings modal */
 
@@ -490,52 +612,6 @@ button[type="submit"]:active { transform: scale(0.985); }
  margin-bottom: 1.25rem;
 }
 
-.key-row {
- padding: 0.875rem 0;
- border-bottom: 1px solid var(--input-border);
-}
-
-.key-row:last-child { border-bottom: none; }
-
-.key-row-label {
- display: flex;
- justify-content: space-between;
- align-items: center;
- margin-bottom: 0.5rem;
- font-size: 0.875rem;
-}
-
-.key-name {
- display: flex;
- align-items: center;
- gap: 0.375rem;
-}
-
-.key-info-btn {
- width: 1.125rem;
- height: 1.125rem;
- padding: 0;
- border-radius: 50%;
- border: 1px solid var(--text-muted);
- background: transparent;
- color: var(--text-muted);
- font-size: 0.6875rem;
- font-style: italic;
- font-family: Georgia, serif;
- line-height: 1;
- cursor: pointer;
- display: inline-flex;
- align-items: center;
- justify-content: center;
- flex-shrink: 0;
-}
-
-.key-info-btn:hover,
-.key-info-btn[aria-expanded="true"] {
- border-color: var(--accent);
- color: var(--accent);
-}
-
 .key-info-popover {
  font-size: 0.75rem;
  line-height: 1.5;
@@ -550,75 +626,6 @@ button[type="submit"]:active { transform: scale(0.985); }
 .key-info-popover a {
  color: var(--accent);
 }
-
-.key-status {
- font-size: 0.75rem;
- padding: 0.125rem 0.5rem;
- border-radius: 999px;
- background: var(--input-bg);
- color: var(--text-muted);
-}
-
-.key-status[data-connected="true"] {
- background: #1f4a2e;
- color: #6fdc8c;
-}
-
-.key-row-input {
- display: flex;
- flex-wrap: wrap;
- gap: 0.5rem;
-}
-
-.key-row-input input {
- flex: 1;
- min-width: 9rem;
- margin-bottom: 0;
-}
-
-.key-row-input button {
- width: auto;
- padding: 0 0.75rem;
- background: var(--accent);
- color: white;
- border: none;
- border-radius: var(--radius-md);
- font-size: 0.8125rem;
- cursor: pointer;
-}
-
-.key-row-input button.danger {
- background: transparent;
- color: #ff8080;
- border: 1px solid #ff8080;
-}
-.key-row-input button.secondary {
-     background: var(--input-bg);
-     color: var(--text);
-     border: 1px solid var(--input-border);
-   }
-.key-row-connected {
- display: flex;
- gap: 0.5rem;
-}
-
-.key-row-connected button {
- width: auto;
- padding: 0 0.75rem;
- background: var(--input-bg);
- color: var(--text);
- border: 1px solid var(--input-border);
- border-radius: var(--radius-md);
- font-size: 0.8125rem;
- cursor: pointer;
-}
-
-.key-row-connected button.danger {
- background: transparent;
- color: #ff8080;
- border: 1px solid #ff8080;
-}
-.key-row-input button:hover { opacity: 0.85; }
 
 /* Conversation sidebar */
 
@@ -640,6 +647,7 @@ button[type="submit"]:active { transform: scale(0.985); }
  flex-shrink: 0;
  border-right: 1px solid var(--input-border);
  height: 100vh;
+ height: 100dvh;
  display: flex;
  flex-direction: column;
  padding: 1rem 0.75rem;
@@ -681,8 +689,20 @@ button[type="submit"]:active { transform: scale(0.985); }
  transition: background 0.12s ease;
 }
 
+.conversation-item-title,
+.conversation-item-delete {
+ background: none;
+ border: none;
+ padding: 0;
+ font: inherit;
+ color: inherit;
+ text-align: left;
+ width: auto;
+}
+
 .conversation-item-title {
  flex: 1;
+ min-width: 0;
  cursor: pointer;
  white-space: nowrap;
  overflow: hidden;
@@ -716,6 +736,13 @@ button[type="submit"]:active { transform: scale(0.985); }
  font-style: italic;
 }
 
+.conversation-empty {
+ font-size: 0.75rem;
+ color: var(--text-muted);
+ padding: 0.5rem 0.625rem;
+ margin: 0;
+}
+
 .chat-container {
  flex: 1;
  min-width: 0;
@@ -724,7 +751,8 @@ button[type="submit"]:active { transform: scale(0.985); }
 /* --------------------------------------------------------------- */
 /* Mobile drawer — under the breakpoint, the sidebar becomes an     */
 /* off-canvas panel toggled by #sidebar-toggle, with a translucent  */
-/* backdrop. Wired up in chat.js (openSidebar/closeSidebar).        */
+/* backdrop. Wired up in chat.js (openSidebar/closeSidebar); the    */
+/* drawer rules themselves are in "Mobile & touch" at the end.      */
 /* --------------------------------------------------------------- */
 
 .sidebar-backdrop {
@@ -735,66 +763,13 @@ button[type="submit"]:active { transform: scale(0.985); }
  z-index: 15;
 }
 
-@media (max-width: 43.75rem) { /* ~700px at the default 16px browser base */
- .sidebar-toggle {
-   display: inline-flex;
- }
-
- #chat-screen {
-   position: relative;
- }
-
- .conversation-sidebar {
-   position: fixed;
-   top: 0;
-   left: 0;
-   z-index: 16;
-   width: 16rem;
-   max-width: 80vw;
-   background: var(--bg);
-   box-shadow: var(--shadow-lg);
-   transform: translateX(-100%);
-   transition: transform 0.22s ease;
- }
-
- .conversation-sidebar.open {
-   transform: translateX(0);
- }
-
- .sidebar-backdrop.open {
-   display: block;
- }
-
- .chat-container {
-   width: 100%;
- }
-
- .chat-header {
-   font-size: 0.8125rem;
- }
-
- /* Slightly larger tap targets on touch screens */
- .message-form button,
- .copy-button,
- .forward-menu button {
-   min-height: 2rem;
- }
-
- .conversation-item {
-   padding: 0.625rem 0.625rem;
- }
-
- .conversation-item-delete {
-   opacity: 1; /* no hover on touch — always visible */
- }
-}
 /* Toast notifications - top-right stack, high-contrast accent-colored
 card so it reads as "system is telling you something" rather than
 blending into the page. Slides in from the right + fades. */
 
 .toast-container {
 position: fixed;
-top: 1.25rem;
+top: 4.25rem; /* below the chat header, so toasts don't cover its links */
 right: 1.25rem;
 display: flex;
 flex-direction: column;
@@ -860,29 +835,58 @@ transform: translateX(0);
  background: rgba(255, 255, 255, 0.3);
 }
 
-/* Markdown rendering inside assistant messages */
+/* Markdown rendering inside messages (assistant AND user - user text
+   is Markdown since the rich-text composer). */
 
-.message.assistant .message-body p { margin: 0 0 0.5rem 0; }
-.message.assistant .message-body p:last-child { margin-bottom: 0; }
-.message.assistant .message-body ul,
-.message.assistant .message-body ol { margin: 0.25rem 0 0.5rem 1.25rem; padding: 0; }
-.message.assistant .message-body code {
+.message-body p { margin: 0 0 0.5rem 0; }
+.message-body p:last-child { margin-bottom: 0; }
+.message-body ul,
+.message-body ol { margin: 0.25rem 0 0.5rem 1.25rem; padding: 0; }
+.message-body h1, .message-body h2, .message-body h3, .message-body h4 {
+ font-size: 1em;
+ margin: 0.5rem 0 0.25rem;
+}
+.message-body code {
  background: var(--input-bg);
  padding: 0.1rem 0.3rem;
  border-radius: 0.25rem;
  font-size: 0.85em;
 }
-.message.assistant .message-body pre {
+.message-body pre {
  background: var(--input-bg);
  padding: 0.625rem;
  border-radius: var(--radius-sm);
  overflow-x: auto;
+ white-space: pre;
+ max-width: 100%;
 }
-.message.assistant .message-body pre code {
- background: none;
- padding: 0;
+.message-body pre code { background: none; padding: 0; }
+.message-body a { color: var(--accent); }
+.message-body blockquote {
+ margin: 0.25rem 0;
+ padding-left: 0.625rem;
+ border-left: 0.1875rem solid var(--input-border);
+ color: var(--text-muted);
 }
-.message.assistant .message-body a { color: var(--accent); }
+.message-body table {
+ border-collapse: collapse;
+ display: block;
+ overflow-x: auto;
+ max-width: 100%;
+ margin: 0.25rem 0 0.5rem;
+}
+.message-body th, .message-body td {
+ border: 1px solid var(--input-border);
+ padding: 0.25rem 0.5rem;
+ text-align: left;
+}
+
+/* On the solid accent user bubble, tint code/quotes with white instead */
+.message.user .message-body code,
+.message.user .message-body pre { background: rgba(255, 255, 255, 0.18); }
+.message.user .message-body a { color: white; text-decoration: underline; }
+.message.user .message-body blockquote { color: rgba(255, 255, 255, 0.85); border-left-color: rgba(255, 255, 255, 0.5); }
+.message.user .message-body th, .message.user .message-body td { border-color: rgba(255, 255, 255, 0.4); }
 
 /* Forward-to-another-agent picker */
 
@@ -895,7 +899,9 @@ transform: translateX(0);
 
 .forward-menu {
  display: flex;
+ flex-wrap: wrap;
  gap: 0.375rem;
+ max-width: 100%;
 }
 
 .forward-menu button {
@@ -925,6 +931,7 @@ transform: translateX(0);
  max-height: 12rem;
  overflow-y: auto;
  min-width: 10rem;
+ max-width: 100%;
  box-shadow: var(--shadow-md);
 }
 
@@ -986,11 +993,6 @@ transform: translateX(0);
  30% { transform: translateY(-0.25rem); opacity: 1; }
 }
 
-.message-form input:disabled,
-.message-form button:disabled {
- opacity: 0.5;
- cursor: not-allowed;
-}
 
 /* --------------------------------------------------------------- */
 /* Deliberate motion — one moment per state change, not decoration  */
@@ -1093,4 +1095,360 @@ transform: translateX(0);
 
 .provider-item strong {
  color: var(--text);
+}
+
+/* ---------------------------------------------------------------
+   Terms of Service
+   ---------------------------------------------------------------
+   .terms-consent = the "I agree" checkbox row on the signup form.
+   The global `input` rule above makes every input full-width with a
+   bottom margin, so the checkbox needs those reset here.
+   .legal-* = the standalone /terms page (public/terms.html), which
+   reuses the same theme variables so dark/light mode carries over. */
+
+.terms-consent {
+ display: flex;
+ align-items: flex-start;
+ gap: 0.5rem;
+ font-size: 0.8125rem;
+ color: var(--text-muted);
+ margin: 0 0 0.875rem 0;
+ line-height: 1.4;
+ cursor: pointer;
+}
+
+.terms-consent input[type="checkbox"] {
+ width: auto;
+ margin: 0.15rem 0 0 0;
+ padding: 0;
+ accent-color: var(--accent);
+ flex-shrink: 0;
+ cursor: pointer;
+}
+
+.terms-consent a,
+.help-section a { color: var(--accent); }
+
+.legal-page {
+ max-width: 44rem;
+ margin: 0 auto;
+ padding: 2.5rem 1.25rem 4rem;
+}
+
+.legal-header {
+ display: flex;
+ align-items: center;
+ gap: 0.625rem;
+ margin-bottom: 1.5rem;
+}
+
+.legal-header .logo-icon { width: 2rem; height: 2rem; }
+
+.legal-header a {
+ color: var(--text);
+ text-decoration: none;
+ font-weight: 700;
+ font-size: 1rem;
+}
+
+.legal-card {
+ background: var(--card-bg);
+ border: 1px solid var(--input-border);
+ border-radius: var(--radius-lg);
+ padding: 2rem;
+ box-shadow: var(--shadow-md);
+}
+
+.legal-card h1 {
+ font-size: 1.25rem;
+ margin: 0 0 0.25rem 0;
+}
+
+.legal-meta {
+ font-size: 0.75rem;
+ color: var(--text-muted);
+ margin: 0 0 1.5rem 0;
+}
+
+.legal-card h2 {
+ font-size: 0.9375rem;
+ margin: 1.75rem 0 0.5rem 0;
+}
+
+.legal-card p,
+.legal-card li {
+ font-size: 0.8125rem;
+ line-height: 1.7;
+ color: var(--text-muted);
+}
+
+.legal-card ul { padding-left: 1.25rem; margin: 0.25rem 0 0.75rem; }
+.legal-card a { color: var(--accent); }
+.legal-card strong { color: var(--text); }
+
+.legal-back {
+ display: inline-block;
+ margin-top: 1.5rem;
+ font-size: 0.8125rem;
+ color: var(--accent);
+}
+
+/* ---------------------------------------------------------------
+   Settings modal: API keys list, "Add new provider" form, account
+   (all rendered by public/js/settings.js)
+   --------------------------------------------------------------- */
+
+.settings-section { padding: 0.25rem 0 1rem; }
+.settings-section + .settings-section {
+ border-top: 1px solid var(--input-border);
+ padding-top: 1rem;
+}
+.settings-section h3 {
+ font-size: 0.875rem;
+ margin: 0 0 0.25rem 0;
+}
+.settings-section .modal-subtitle { margin-bottom: 0.875rem; }
+.settings-section .modal-subtitle a { color: var(--accent); }
+
+.key-list {
+ display: flex;
+ flex-direction: column;
+ gap: 0.5rem;
+ margin-bottom: 0.75rem;
+}
+
+.key-list-empty {
+ font-size: 0.8125rem;
+ color: var(--text-muted);
+ margin: 0;
+}
+
+.key-row {
+ border: 1px solid var(--input-border);
+ border-radius: var(--radius-md);
+ padding: 0.625rem 0.75rem;
+ display: flex;
+ flex-direction: column;
+ gap: 0.375rem;
+}
+
+.key-row-head {
+ display: flex;
+ align-items: center;
+ gap: 0.5rem;
+ min-width: 0;
+}
+
+.key-row-name {
+ font-size: 0.875rem;
+ font-weight: 600;
+ overflow: hidden;
+ text-overflow: ellipsis;
+ white-space: nowrap;
+}
+
+.provider-badge {
+ flex-shrink: 0;
+ font-size: 0.6875rem;
+ font-weight: 600;
+ padding: 0.0625rem 0.5rem;
+ border-radius: 999px;
+ background: var(--input-bg);
+ border: 1px solid var(--input-border);
+ color: var(--text-muted);
+}
+
+.key-row-meta {
+ font-size: 0.75rem;
+ color: var(--text-muted);
+ margin: 0;
+}
+
+.key-row-actions,
+.button-row {
+ display: flex;
+ flex-wrap: wrap;
+ gap: 0.5rem;
+}
+
+.key-row-panel {
+ border-top: 1px dashed var(--input-border);
+ padding-top: 0.625rem;
+ margin-top: 0.125rem;
+}
+
+.panel-text {
+ font-size: 0.8125rem;
+ color: var(--text-muted);
+ line-height: 1.5;
+ margin: 0;
+}
+
+.form-stack {
+ display: flex;
+ flex-direction: column;
+ gap: 0.625rem;
+}
+
+.add-key-form {
+ display: flex;
+ flex-direction: column;
+ gap: 0.625rem;
+ border: 1px solid var(--accent);
+ border-radius: var(--radius-md);
+ padding: 0.75rem;
+}
+
+.field-label {
+ display: flex;
+ flex-direction: column;
+ gap: 0.25rem;
+ font-size: 0.75rem;
+ font-weight: 600;
+ color: var(--text-muted);
+}
+.field-label input,
+.field-label select { margin-bottom: 0; font-weight: 400; }
+.add-key-form select { width: 100%; padding: 0.5rem 0.625rem; font-size: 0.875rem; }
+
+/* Generic buttons (Settings) */
+.btn {
+ width: auto;
+ padding: 0.4rem 0.875rem;
+ border-radius: var(--radius-md);
+ font-size: 0.8125rem;
+ font-weight: 600;
+ cursor: pointer;
+ border: 1px solid transparent;
+ transition: background 0.15s ease, opacity 0.15s ease;
+}
+.btn:disabled { opacity: 0.55; cursor: not-allowed; }
+.btn-primary { background: var(--accent); color: white; }
+.btn-primary:hover { background: var(--accent-hover); }
+.btn-secondary { background: var(--input-bg); color: var(--text); border-color: var(--input-border); }
+.btn-secondary:hover { border-color: var(--text-muted); }
+.btn-danger { background: transparent; color: var(--error-text); border-color: var(--error-text); }
+.btn-danger:hover { background: var(--error-bg); }
+.btn-block { width: 100%; }
+
+.danger-zone h3 { color: var(--error-text); }
+
+/* ---------------------------------------------------------------
+   Mobile & touch — keep this block LAST so it overrides everything
+   above. Breakpoint 43.75rem = 700px (media queries use the browser's
+   16px default, not the 24px root size).
+   --------------------------------------------------------------- */
+
+@media (max-width: 43.75rem) {
+ :root { font-size: 17px; } /* the whole rem-based UI scales down from here */
+
+ /* >= 16px on form controls stops iOS Safari from zooming in on focus */
+ input, select, textarea, .message-input { font-size: 16px; }
+
+ .theme-toggle {
+   top: 0.625rem;
+   right: 0.625rem;
+   width: 2.25rem;
+   height: 2.25rem;
+   font-size: 1rem;
+ }
+
+ /* Auth screen */
+ .screen { padding: 0.75rem; }
+ .auth-card { padding: 1.5rem 1.25rem; }
+
+ /* Chat layout */
+ #chat-screen { position: relative; }
+ .chat-container { width: 100%; padding: 0.625rem 0.75rem; }
+
+ /* Two rows: [☰ username ........ About Settings Log out] [theme]
+               [agent dropdown      ][key dropdown           ]
+    display:contents lets the header's grandchildren be laid out as
+    direct flex items, so the links can sit on the first row. */
+ .chat-header {
+   padding-right: 0;
+   gap: 0.5rem 0.625rem;
+   font-size: 0.8125rem;
+ }
+ .chat-header-right { display: contents; }
+ .chat-header-left { order: 1; flex: 1 1 auto; }
+ .user-label-prefix { display: none; }
+ .header-links {
+   order: 2;
+   gap: 0.625rem;
+   padding-right: 2.75rem; /* clear of the fixed theme toggle */
+   white-space: nowrap;
+ }
+ .agent-controls { order: 3; flex: 1 1 100%; min-width: 0; }
+ #agent-select, #key-select { flex: 1 1 0; min-width: 0; max-width: none; padding: 0.4rem 0.5rem; }
+
+ .sidebar-toggle { display: inline-flex; }
+
+ /* Off-canvas conversation drawer (toggled by chat.js) */
+ .conversation-sidebar {
+   position: fixed;
+   top: 0;
+   left: 0;
+   z-index: 16;
+   width: 16rem;
+   max-width: 82vw;
+   background: var(--bg);
+   box-shadow: var(--shadow-lg);
+   transform: translateX(-100%);
+   /* visibility flips only AFTER the slide-out, so closed-drawer links
+      aren't focusable/tappable while off screen */
+   transition: transform 0.22s ease, visibility 0s linear 0.22s;
+   visibility: hidden;
+ }
+ .conversation-sidebar.open {
+   transform: translateX(0);
+   visibility: visible;
+   transition: transform 0.22s ease, visibility 0s;
+ }
+ .sidebar-backdrop.open { display: block; }
+
+ /* Messages */
+ .message { max-width: 92%; }
+ .message-form .composer-row button { padding: 0 1rem; height: 2.5rem; }
+ .message-input { min-height: 2.5rem; max-height: 30vh; max-height: 30dvh; }
+
+ /* Bigger touch targets */
+ .copy-button, .forward-menu button { min-height: 2rem; padding: 0.25rem 0.75rem; }
+ .forward-submenu button { padding: 0.5rem; }
+ .conversation-item { padding: 0.625rem; }
+ .conversation-item-delete { opacity: 1; padding: 0.25rem 0.5rem; } /* no hover on touch */
+ .editor-toolbar button { height: 1.875rem; min-width: 2.125rem; }
+
+ /* Toasts: centered at the top, below the theme toggle (clear of the
+    composer and of bottom-sheet modals) */
+ .toast-container {
+   top: 3.25rem;
+   left: 0.75rem;
+   right: 0.75rem;
+   max-width: none;
+   align-items: center;
+ }
+ .toast { text-align: center; }
+
+ /* Modals use almost the whole screen */
+ .modal-overlay { align-items: flex-end; }
+ .modal-card {
+   width: 100%;
+   max-width: none;
+   max-height: 92vh;
+   max-height: 92dvh;
+   border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+   padding: 1.25rem 1rem calc(1.25rem + env(safe-area-inset-bottom, 0px));
+ }
+ .button-row .btn { flex: 1 1 auto; }
+
+ /* Terms page */
+ .legal-page { padding: 3.5rem 0.75rem 2.5rem; }
+ .legal-card { padding: 1.25rem 1rem; }
+}
+
+/* Touch screens (any width): Enter inserts a new line, so hide the
+   desktop keyboard hint. */
+@media (pointer: coarse) {
+ .editor-hint { display: none; }
 }

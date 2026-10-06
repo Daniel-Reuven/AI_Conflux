@@ -1,7 +1,13 @@
 // functions/api/auth/signup.js
    //
    // POST /api/auth/signup
-   // Body: { username: string, password: string }
+   // Body: { username: string, password: string, acceptedTerms: true }
+   //
+   // acceptedTerms must be exactly true (the Terms of Service checkbox on
+   // the signup form). The accepted terms version + timestamp are stored
+   // on the user record, so if public/terms.html changes materially later
+   // we can tell who accepted which version. KEEP TERMS_VERSION IN SYNC
+   // with the "Version" line at the top of public/terms.html.
    //
    // Creates a new user record in USERS_KV under key "users:{username}",
    // storing only the password HASH and SALT (never the plaintext password).
@@ -16,6 +22,7 @@
    import { buildSetCookieHeader } from "../../_auth/cookies.js";
 
    const USERNAME_REGEX = /^[a-zA-Z0-9_]{3,32}$/;
+   const TERMS_VERSION = "2026-10-06.2";
 
    export async function onRequestPost(context) {
      const { request, env } = context;
@@ -27,9 +34,12 @@
        return json({ success: false, error: "Invalid JSON body" }, 400);
      }
 
-     const { username, password } = body;
+     const { username, password, acceptedTerms } = body;
      if (!username || !password) {
        return json({ success: false, error: "username and password are required" }, 400);
+     }
+     if (acceptedTerms !== true) {
+       return json({ success: false, error: "You must accept the Terms of Service to sign up" }, 400);
      }
      if (!USERNAME_REGEX.test(username)) {
        return json(
@@ -57,6 +67,8 @@
        passwordHash: hash,
        passwordSalt: salt,
        createdAt: new Date().toISOString(),
+       termsVersion: TERMS_VERSION,
+       termsAcceptedAt: new Date().toISOString(),
      };
 
      await env.USERS_KV.put(userKey, JSON.stringify(userRecord));

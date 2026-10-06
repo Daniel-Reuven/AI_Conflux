@@ -1,315 +1,263 @@
 # AI Conflux
 
-A multi-agent AI chat interface hosted entirely on Cloudflare's free-tier services. Users select an AI provider (OpenAI, Google Gemini, Anthropic Claude), send text/files, and can forward results between agents. Each user brings their own API keys (BYOK), stored encrypted server-side.
+**Chat with OpenAI, Gemini, and Claude — using your own keys, in one place.**
 
-**Live URL:** https://ai-conflux.pages.dev
-test alert 2
+AI Conflux is a multi-agent AI chat web app. Pick an AI provider, chat with it, keep separate conversation histories per provider, and forward any answer from one model straight into a conversation with another. Every user brings their own API keys (BYOK) — as many as they like per provider — stored encrypted on the server and never sent back to the browser.
+
+The whole app is designed to run on a free-tier host — it is built entirely on Cloudflare's free plan (Pages, Pages Functions, Workers KV) and deploys automatically from this GitHub repository. It works on desktop and phones.
+
+**Live:** https://ai-conflux.pages.dev
+**Terms of Service:** https://ai-conflux.pages.dev/terms
+**API reference & test commands:** [`API.md`](./API.md)
+**License:** MIT — see [`LICENSE`](../LICENSE)
+
+Built by **Daniel Reuven** and **Roy Gal** as the final group project for *Introduction to Artificial Intelligence* (BSc Information Systems, summer semester 2026).
+
+---
+
+## Features
+
+| Feature | What it does |
+|---|---|
+| **Multiple AI agents** | Gemini, OpenAI and Claude behind one chat UI, chosen from a dropdown (plus a `dummy` echo agent for testing). |
+| **Bring your own keys — several per provider** | Settings → **+ Add new provider**: pick the provider type, then name the key, paste it (and a Workspace ID for multi-workspace Claude keys); the form shows where to get that kind of key. Save e.g. a "Personal" and a "Work" Gemini key and pick one in the chat header's key dropdown (remembered per provider). Keys can be renamed or replaced later. They're AES-GCM encrypted at rest and never shown again. |
+| **Key removal with cleanup** | Removing a key shows how many conversations used it and asks whether to delete those conversations too or keep them (kept ones keep working with another key of that provider). |
+| **Per-agent conversations** | Each conversation belongs to one agent. The sidebar lists the current agent's conversations (most recent first), titled from the first message; conversations can be deleted permanently. Each reply is labelled with the agent and key that produced it ("Gemini · Work"). |
+| **Rich-text composer** | Multi-line input with a formatting toolbar (bold, italic, inline code, code blocks, bulleted/numbered lists) and Ctrl/Cmd+B / I. Pasted formatted text keeps its basic formatting. Sent as Markdown. Desktop: Enter sends, Shift+Enter = new line, Enter in a list = new item, Ctrl/Cmd+Enter always sends. Phones: Enter = new line, use the Send button. |
+| **Forward between agents** | Every message has a **Forward** button: pick a target agent, then a new or existing conversation. The text appears in the composer fully formatted (lists, tables, code) so you can edit before sending. |
+| **Non-blocking replies** | While one conversation waits for a reply (thinking indicator, ⏳ in the sidebar), only *that* conversation is locked — every other conversation and agent stays usable. If a request fails, your message is put back in the composer. |
+| **Readable output** | Both your messages and replies are rendered as Markdown (`marked`) and sanitized (`DOMPurify`); every message has a Copy button. |
+| **Accounts** | Username + password signup/login (no email — see Design decisions), 7-day session cookie, logout. Signup requires accepting the Terms of Service. **Delete account** (Settings → Account, password-confirmed) erases all of the user's data. |
+| **Responsive UI** | Dark (default) / light theme. On phones: a slide-in conversation drawer (☰), a two-row header, bottom-sheet modals, larger touch targets, and 16px form text (no iOS zoom-on-focus). Toasts, About modal, hub-and-spoke brand mark. |
+
+---
+
+## How it works
+
+```
+Browser (public/)                Cloudflare Pages Functions (functions/)          Providers
+─────────────────                ───────────────────────────────────────          ─────────
+ES modules, no framework  ──►    /api/auth/*  /api/keys/*  /api/conversations/*
+                                 /api/chat ──► _agents/index.js (registry) ──►   Gemini API
+                                    │            ├─ geminiAgent.js               OpenAI API
+                                    │            ├─ openaiAgent.js               Anthropic API
+                                    │            ├─ claudeAgent.js
+                                    │            └─ dummyAgent.js
+                                    └──► _keys/keystore.js (pick + decrypt the user's key)
+                                        │
+                                        ▼
+                                 Workers KV (binding USERS_KV)
+                                 users:  userkeys:  conversation:  userconversations:
+```
+
+- **The browser never talks to an AI provider directly.** It calls our `/api/*` functions; the server decrypts the chosen key and makes the provider call, so keys never reach client-side JavaScript.
+- **No monolith.** `/api/chat` doesn't know how any provider works. It looks up an adapter in the registry (`functions/_agents/index.js`) and calls its `sendMessage()`. Every adapter has the same contract: `sendMessage({ message, conversationHistory, apiKey, workspaceId }) → { success, text, error }`.
+- **One home for key storage.** Every route that reads or writes keys goes through `functions/_keys/keystore.js`, which also transparently upgrades the old one-key-per-provider format.
+- **Stateless provider calls.** Each request sends the full conversation history; nothing persistent is created on the provider's side by AI Conflux, so deleting a conversation in KV removes it everywhere AI Conflux stored it.
+
+### Adding a new agent
+
+1. Create `functions/_agents/<name>Agent.js` exporting `sendMessage()` with the contract above (copy `dummyAgent.js` as a starting point).
+2. Import it in `functions/_agents/index.js` and add one line to the `agents` object.
+3. Add the id to the lists that are still hardcoded: `PROVIDERS` / `PROVIDER_LABELS` in `functions/_keys/keystore.js`; `PROVIDER_META` in `public/js/keys.js`; `AGENT_LABELS` in `public/js/chat.js`; and the `<option>`s of `#agent-select` and the Add-provider `<select name="provider">` in `public/index.html`.
+
+---
+
+## Security model
+
+| What | How |
+|---|---|
+| Passwords | PBKDF2-SHA256, 100,000 iterations, 16-byte random salt per user. Only the hash + salt are stored. |
+| Sessions | Stateless token = base64(payload) + HMAC-SHA256 signature with `SESSION_SECRET`, sent as an `HttpOnly; Secure; SameSite=Lax` cookie for 7 days. `requireAuth` also checks the account still exists (one KV read), so cookies of a deleted account — or of a username later re-registered — stop working immediately. |
+| API keys | Encrypted with AES-256-GCM (random 96-bit IV per encryption) using `ENCRYPTION_KEY`. `/api/keys/list` returns names and ids only, never keys. |
+| Destructive actions | Account deletion requires re-entering the password. Key and conversation deletion ask for confirmation in the UI. |
+| Data ownership | Every conversation read/write/delete checks `conversation.userId === session.userId` (403 otherwise); keys are looked up only inside the logged-in user's own record. |
+| Model output & pasted input | Rendered/inserted through DOMPurify — raw HTML is never trusted. The composer keeps only basic formatting tags when pasting or forwarding. |
+| Secrets | `SESSION_SECRET` and `ENCRYPTION_KEY` live only in Cloudflare's encrypted project secrets, never in the repo. |
+
+All crypto uses the Web Crypto API built into the Workers runtime — no external packages.
+
+> ⚠️ Never regenerate `SESSION_SECRET` or `ENCRYPTION_KEY` on an existing deployment: a new `ENCRYPTION_KEY` makes every stored API key undecryptable, and a new `SESSION_SECRET` logs everyone out. Generate them fresh only for a brand-new Cloudflare account/project.
+
 ---
 
 ## Tech stack
 
 | Layer | Technology |
 |---|---|
-| Hosting | Cloudflare Pages |
-| Backend | Cloudflare Pages Functions (JavaScript) |
-| Database | Cloudflare Workers KV (binding: `USERS_KV`) |
-| Auth | Custom — **username** (not email) + PBKDF2 password hashing + HMAC-signed session cookies (Web Crypto API, no external library). Email was dropped: Cloudflare has no free way to send verification/reset emails to arbitrary user addresses (native Email Sending requires Workers Paid plan; the old free MailChannels relay was shut down Aug 2024), so an unverified email field added complexity with no real benefit over a username. |
-| Secret storage | Per-user API keys encrypted with AES-GCM before being written to KV |
-| App secrets | `SESSION_SECRET` (signs sessions), `ENCRYPTION_KEY` (encrypts stored user API keys) — both stored via `wrangler pages secret put` |
-| Local tooling | Node.js v24.19.0, npm 11.17.0, Wrangler 4.120.x, PyCharm (as editor + terminal) |
-| Frontend libs | `marked` (markdown parsing), `DOMPurify` (HTML sanitization) — both CDN-loaded, free, client-side only, paired specifically so raw model output is never inserted as unsanitized HTML |
-| Planned Phase 2 | R2 for file/image storage (current Wrangler OAuth token lacks R2 scope — re-auth needed when we get there) |
-
-**Design principle:** no monolith. The chat route (`/api/chat`) doesn't know how any specific AI provider works — it looks up an adapter module from a central registry (`functions/_agents/index.js`) and delegates to it. Adding a new agent means adding one adapter file + one registry line; nothing else changes.
+| Hosting | Cloudflare Pages (free plan) |
+| Backend | Cloudflare Pages Functions (JavaScript, file-based routing under `functions/`) |
+| Database | Cloudflare Workers KV, one namespace bound as `USERS_KV`, prefixed keys |
+| Deployment | **Cloudflare Pages Git integration** — every push to the production branch of this GitHub repo builds and deploys automatically; other branches get preview deployments. No Wrangler CLI needed to deploy. |
+| Auth & crypto | Custom, Web Crypto API (PBKDF2, HMAC-SHA256, AES-GCM) |
+| Frontend | Plain HTML/CSS + vanilla JS ES modules, no framework, no build step |
+| Frontend libs (free CDNs) | `marked` 12.0.2 and `DOMPurify` 3.1.5 from cdnjs; `turndown` 7.2.4 + `turndown-plugin-gfm` 1.0.2 (HTML → Markdown for the composer, MIT) from jsDelivr |
+| AI providers | Gemini (`gemini-3.6-flash`), OpenAI (`gpt-4o-mini`), Anthropic (`claude-sonnet-5`) — via each user's own keys |
+| Editor | PyCharm |
 
 ---
 
-## Project structure (as of latest step)
+## Project structure
 
 ```
-AI-Conflux/
-├── public/
-│   ├── index.html                  # auth screen (login/signup) + chat screen shell + settings modal
-│   ├── styles.css                  # dark/light theme via CSS vars, 150% base scale, toasts, markdown styling
-│   └── js/
-│       ├── state.js                # shared state singleton (currentConversationId, currentAgentId)
-│       ├── theme.js                # dark/light theme toggle
-│       ├── auth.js                 # login/signup/logout/session check
-│       ├── settings.js             # per-provider API key management modal
-│       ├── toast.js                # toast notifications
-│       ├── chat.js                 # conversation sidebar, messages, markdown rendering, copy buttons
-│       └── main.js                 # entry point, wires modules together
-├── functions/
-│   ├── api/
-│   │   ├── ping.js                 # GET  /api/ping
-│   │   ├── chat.js                 # POST /api/chat
-│   │   ├── test-crypto.js          # GET  /api/test-crypto (temporary, remove before launch)
-│   │   ├── auth/
-│   │   │   ├── signup.js           # POST /api/auth/signup
-│   │   │   ├── login.js            # POST /api/auth/login
-│   │   │   ├── me.js               # GET  /api/auth/me
-│   │   │   └── logout.js           # POST /api/auth/logout
-│   │   ├── keys/
-│   │   │   ├── save.js              # POST /api/keys/save
-│   │   │   ├── list.js              # GET  /api/keys/list
-│   │   │   └── delete.js            # POST /api/keys/delete
-│   │   └── conversations/
-│   │       ├── create.js            # POST /api/conversations/create
-│   │       └── get.js               # GET  /api/conversations/get?id=
-│   ├── _agents/
-│   │   ├── index.js                # agent registry (getAgent)
-│   │   ├── dummyAgent.js           # echo-only test agent
-│   │   ├── openaiAgent.js          # real OpenAI adapter (needs OpenAI billing to use)
-│   │   └── geminiAgent.js          # real Gemini adapter (genuinely free tier)
-│   └── _auth/
-│       ├── crypto.js               # password hashing (PBKDF2)
-│       ├── session.js              # session token sign/verify (HMAC)
-│       ├── cookies.js              # cookie build/read helpers
-│       ├── encryption.js           # AES-GCM encrypt/decrypt for stored API keys
-│       └── requireAuth.js          # shared "is this request logged in" guard
-└── wrangler.toml                   # KV namespace binding + project config
+AI_Conflux/
+├── LICENSE                         # MIT
+├── .gitignore                      # ignores wrangler.toml, .dev.vars, .wrangler/, .env*, .idea/ ...
+└── ai-conflux/                     # ← Cloudflare Pages "root directory"
+    ├── README.md                   # this file
+    ├── API.md                      # endpoint reference + PowerShell test commands
+    ├── public/                     # ← build output directory (served as static files)
+    │   ├── index.html              # auth screen, chat screen, Settings + About modals
+    │   ├── terms.html              # Terms of Service page (served at /terms)
+    │   ├── styles.css              # design system, components, motion; "Mobile & touch" block at the end
+    │   └── js/
+    │       ├── main.js             # entry point — wires the modules together
+    │       ├── state.js            # shared state (current agent/conversation, pending conversations)
+    │       ├── auth.js             # login / signup (with terms consent) / logout / session check
+    │       ├── chat.js             # sidebar + mobile drawer, messages, key picker, forward, pending state
+    │       ├── editor.js           # rich-text composer (contenteditable → Markdown via Turndown)
+    │       ├── keys.js             # client cache of saved keys, provider info, selected key per provider
+    │       ├── settings.js         # Settings: key list, Add new provider, edit/remove keys, delete account
+    │       ├── about.js            # About modal
+    │       ├── theme.js            # dark/light toggle (localStorage)
+    │       └── toast.js            # toast notifications
+    └── functions/
+        ├── api/
+        │   ├── ping.js             # GET  /api/ping
+        │   ├── chat.js             # POST /api/chat
+        │   ├── test-crypto.js      # GET  /api/test-crypto  (temporary self-test, see Known issues)
+        │   ├── auth/               # signup.js, login.js, me.js, logout.js, delete-account.js
+        │   ├── keys/               # save.js, list.js, delete.js
+        │   └── conversations/      # create.js, get.js, list.js, delete.js
+        ├── _agents/                # index.js (registry) + gemini/openai/claude/dummy adapters
+        ├── _keys/                  # keystore.js — key storage format, migration, helpers
+        └── _auth/                  # crypto.js, session.js, encryption.js, cookies.js, requireAuth.js
 ```
+
+Folders starting with `_` under `functions/` are not exposed as routes — they're shared modules.
+
+### KV data layout
+
+| Key | Value |
+|---|---|
+| `users:{username}` | `{ userId, username, passwordHash, passwordSalt, createdAt, termsVersion, termsAcceptedAt }` |
+| `userkeys:{userId}` | `{ "v": 2, "keys": [{ id, provider, label, secret: "<iv>:<ciphertext>", hasWorkspaceId, createdAt }] }` — each secret decrypts to `{ apiKey, workspaceId }`. The older format `{ "<provider>": "<iv>:<ciphertext>" }` is still read (as keys with id `legacy-<provider>`) and rewritten as v2 on the next save. |
+| `conversation:{conversationId}` | `{ conversationId, userId, agentId, keyIds, messages: [{ role, content, timestamp, keyId? }], title, createdAt }` — `keyIds` = every saved key used in it; assistant turns record their `keyId`. |
+| `userconversations:{userId}` | `[{ conversationId, agentId, title, createdAt, updatedAt, keyIds }]` — sidebar index; `keyIds` lets key removal find conversations without reading each one. |
+
+Conversations from before multi-key support have no `keyIds`; they count as used with their provider's `legacy-<provider>` key. Users created before the Terms of Service have no `termsVersion`; they are not blocked.
 
 ---
 
-## API Endpoints
+## Deployment
 
-### `GET /api/ping`
-Health check — proves Functions routing works. No auth required.
+Deployment is fully automated: **commit and push to GitHub → Cloudflare builds and deploys.**
 
-**Test:**
 ```powershell
-Invoke-RestMethod -Uri "https://ai-conflux.pages.dev/api/ping" -Method GET
+git add .
+git status          # check nothing secret is staged
+git commit -m "Describe the change"
+git push            # production branch → live site; other branches → preview URL
 ```
-**Expected:** `{"status":"ok","message":"...","timestamp":"..."}`
+
+Watch the build in the Cloudflare dashboard → **Workers & Pages → ai-conflux → Deployments**. A failed build leaves the previous deployment live.
+
+### One-time project setup (for reference, or for a new account)
+
+In **Workers & Pages → Create → Pages → Connect to Git**, select this repo. Expected settings (verify against the dashboard):
+
+| Setting | Value |
+|---|---|
+| Production branch | `master` |
+| Framework preset | None |
+| Build command | *(empty — there is no build step)* |
+| Build output directory | `public` |
+| Root directory | `ai-conflux` |
+
+Then in the project's **Settings**:
+
+- **Bindings → KV namespace:** variable name `USERS_KV` → your KV namespace (for both Production and Preview).
+- **Variables and Secrets** (type *Secret*): `SESSION_SECRET` and `ENCRYPTION_KEY`, each 32 random bytes as 64 hex characters, e.g. generated with:
+  ```powershell
+  -join ((1..32) | ForEach-Object { '{0:x2}' -f (Get-Random -Maximum 256) })
+  ```
+
+`wrangler.toml` is git-ignored, so bindings and secrets are managed in the dashboard. If a `wrangler.toml` is ever committed, Cloudflare treats it as the source of truth for bindings instead.
+
+### Free-plan limits worth knowing
+
+- **Pages builds:** 500 per month, one at a time, 20-minute timeout ([docs](https://developers.cloudflare.com/pages/platform/limits/)).
+- **Workers KV:** 100K reads, 1,000 writes, 1,000 deletes and 1,000 lists per day, 1 GB storage — **per account**, shared by all namespaces; at most 1,000 KV operations per request.
+  - A chat turn = 2 writes (conversation + index). Every logged-in request = 1 extra read (account-exists check).
+  - Removing a key with its conversations = 1 delete per conversation. Deleting an account = 1 delete per conversation + 3.
+
+### Local development (optional)
+
+Not required for deploying. To run locally, `npx wrangler pages dev public` from `ai-conflux/` with a local `wrangler.toml` and a `.dev.vars` file holding `SESSION_SECRET` / `ENCRYPTION_KEY` — both are git-ignored.
 
 ---
 
-### `POST /api/chat`
-Sends a message to an agent adapter. Auto-fetches and decrypts the logged-in user's saved key for that provider. If `conversationId` is included, loads that conversation's history as context and appends both turns back into it.
+## AI providers and models
 
-**Body:** `{ "agentId": "dummy" | "openai" | "gemini", "message": "string", "conversationId"?: "string" }`
-- `dummy` requires no login and ignores `conversationId` unless you're logged in (echo-only, for plumbing tests).
-- `openai` and `gemini` require login + a saved key for that provider (see `/api/keys/save`).
-- Omitting `conversationId` = stateless one-off call (no history saved).
+| Agent | Model (hardcoded in the adapter) | Key needed | Notes |
+|---|---|---|---|
+| `gemini` | `gemini-3.6-flash` | Google AI Studio key | Free tier available, no card required. |
+| `openai` | `gpt-4o-mini` | OpenAI Platform key | Requires billing on the OpenAI account. |
+| `claude` | `claude-sonnet-5` (max 1,024 output tokens) | Anthropic Console key | Requires billing. Optional `anthropic-workspace-id` for multi-workspace keys. |
+| `dummy` | — | none | Echoes `Echo: <message>`; works without login. |
 
-**Test (dummy, no auth needed):**
-```powershell
-Invoke-RestMethod -Uri "https://ai-conflux.pages.dev/api/chat" `
-  -Method POST -ContentType "application/json" `
-  -Body '{"agentId":"dummy","message":"hello world"}'
-```
-**Expected:** `{"success":true,"text":"Echo: hello world","error":null}`
-
-**Test (gemini + conversation history, requires login + saved key):**
-```powershell
-$conv = Invoke-RestMethod -Uri "https://ai-conflux.pages.dev/api/conversations/create" `
-  -Method POST -WebSession $mySession
-
-Invoke-RestMethod -Uri "https://ai-conflux.pages.dev/api/chat" `
-  -Method POST -ContentType "application/json" `
-  -Body (@{ agentId = "gemini"; message = "Say hello in exactly 5 words."; conversationId = $conv.conversationId } | ConvertTo-Json) `
-  -WebSession $mySession
-```
-**Expected:** `{"success":true,"text":"<real Gemini reply>","error":null,"conversationId":"..."}`
-
-**Test (openai, requires login + saved key + OpenAI account billing):** same shape, with `"agentId":"openai"`. See note below.
-
-#### Provider notes
-- **Gemini** (`functions/_agents/geminiAgent.js`): uses model `gemini-3.6-flash`. Confirmed free for standard input/output as of this writing. **Always check https://ai.google.dev/gemini-api/docs/pricing#standard before changing the model** — free-tier status varies per model and changes over time.
-- **OpenAI** (`functions/_agents/openaiAgent.js`): code is written and correct (model `gpt-4o-mini`), but OpenAI requires billing/credits on your OpenAI account to actually use the API — there is no standing free tier there, only a possible one-time trial credit that may or may not apply to new accounts. Get a key at https://platform.openai.com/api-keys and add credits at https://platform.openai.com/settings/organization/billing when ready.
-- **Claude/Anthropic**: deferred — confirmed via https://claude.com/pricing#api that the API is pay-as-you-go from the first token, no free tier line item at all.
+Model names are hardcoded in `functions/_agents/*Agent.js`, and providers retire and rename models often. Before changing a model, check the provider's current docs — for Gemini, always confirm free-tier status at https://ai.google.dev/gemini-api/docs/pricing#standard.
 
 ---
 
-### `POST /api/conversations/create`
-**Requires login.** Creates a new empty conversation owned by the logged-in user.
+## Design decisions
 
-**Test:**
-```powershell
-Invoke-RestMethod -Uri "https://ai-conflux.pages.dev/api/conversations/create" `
-  -Method POST -WebSession $mySession
-```
-**Expected:** `{"success":true,"conversationId":"..."}`
-
----
-
-### `GET /api/conversations/get?id={conversationId}`
-**Requires login.** Returns the full message history for a conversation — only if it belongs to the logged-in user.
-
-**Test:**
-```powershell
-Invoke-RestMethod -Uri "https://ai-conflux.pages.dev/api/conversations/get?id=YOUR-CONVERSATION-ID" `
-  -Method GET -WebSession $mySession
-```
-**Expected:** `{"success":true,"conversation":{"conversationId":"...","userId":"...","agentId":"...","messages":[...],"title":"...","createdAt":"..."}}`
-**If not your conversation:** `{"success":false,"error":"Not your conversation"}` (403)
-**If it doesn't exist:** `{"success":false,"error":"Conversation not found"}` (404)
+- **Username instead of email.** Cloudflare has no free way to send verification/reset emails to arbitrary addresses (native Email Sending needs the Workers Paid plan; the free MailChannels relay shut down Aug 2024). Consequence: lost passwords can't be recovered (stated in the Terms).
+- **One KV namespace with prefixes.** Free KV limits are per account, not per namespace. If the app ever hits 1,000 writes/day, the fix is moving conversation messages to **D1** (much higher free write quota), not more namespaces.
+- **Single-agent conversations, flexible keys.** A conversation is bound to one provider, but not to one key: switching the key dropdown just changes which of your keys answers next. Forward covers cross-model use.
+- **Markdown as the message format.** The composer is WYSIWYG for the user but sends Markdown — what models read best and what the chat already renders. Turndown's backslash-escaping is turned off so prompts reach the model exactly as typed (`my_var`, not `my\_var`).
+- **Static Terms page.** `/terms` is plain HTML so it's readable without login; acceptance is enforced on the server and versioned on the user record.
+- **No file/image uploads (for now).** Cloudflare R2 would be the natural store, but enabling it requires a payment method on file, which breaks the project's free-services-only rule. May be revisited later with a different free service.
 
 ---
 
-### `GET /api/conversations/list?agentId={agentId}`
-**Requires login.** Returns this user's conversations for one agent, most recently updated first. Conversations are single-agent (bound to the `agentId` given at creation) — the sidebar re-queries this per agent when you switch the dropdown.
+## Progress
 
-**Test:**
-```powershell
-Invoke-RestMethod -Uri "https://ai-conflux.pages.dev/api/conversations/list?agentId=gemini" `
-  -Method GET -WebSession $mySession
-```
-**Expected:** `{"success":true,"conversations":[{"conversationId":"...","agentId":"gemini","title":"...","createdAt":"...","updatedAt":"..."}, ...]}`
-
----
-
-### `POST /api/conversations/delete`
-**Requires login.** Permanently deletes a conversation's full history from KV and its sidebar index entry. There is nothing to delete on the provider's (Gemini/OpenAI) side — adapters send full history as a stateless call each time and never create persistent state there (see `functions/_agents/*.js`), so this fully removes the conversation everywhere it ever existed.
-
-**Body:** `{ "conversationId": "string" }`
-
-**Test:**
-```powershell
-Invoke-RestMethod -Uri "https://ai-conflux.pages.dev/api/conversations/delete" `
-  -Method POST -ContentType "application/json" `
-  -Body '{"conversationId":"YOUR-CONVERSATION-ID"}' `
-  -WebSession $mySession
-```
-**Expected:** `{"success":true,"deleted":true}`
-
----
-
-### `POST /api/auth/signup`
-Creates a new user account. Stores only a password hash + salt (never plaintext). Logs the user in immediately (sets session cookie). **Username, not email** — see Auth row in tech stack table above for why.
-
-**Body:** `{ "username": "string (3-32 chars, letters/numbers/underscore)", "password": "string (min 8 chars)" }`
-
-**Test:**
-```powershell
-Invoke-RestMethod -Uri "https://ai-conflux.pages.dev/api/auth/signup" `
-  -Method POST -ContentType "application/json" `
-  -Body '{"username":"testuser2","password":"testpassword123"}' `
-  -SessionVariable mySession
-```
-**Expected:** `{"success":true,"userId":"...","username":"..."}` (201), `Set-Cookie: session=...`
-**If username already taken:** `{"success":false,"error":"This username is already taken"}` (409)
-
----
-
-### `POST /api/auth/login`
-Verifies credentials, issues a fresh session cookie.
-
-**Body:** `{ "username": "string", "password": "string" }`
-
-**Test:**
-```powershell
-Invoke-RestMethod -Uri "https://ai-conflux.pages.dev/api/auth/login" `
-  -Method POST -ContentType "application/json" `
-  -Body '{"username":"testuser2","password":"testpassword123"}' `
-  -SessionVariable mySession
-```
-**Expected:** `{"success":true,"userId":"...","username":"..."}` (200)
-**Wrong credentials:** `{"success":false,"error":"Invalid username or password"}` (401)
-
----
-
-### `GET /api/auth/me`
-Returns the currently logged-in user based on the session cookie. This is the pattern every protected route reuses.
-
-**Test:**
-```powershell
-Invoke-RestMethod -Uri "https://ai-conflux.pages.dev/api/auth/me" `
-  -Method GET -WebSession $mySession
-```
-**Expected (logged in):** `{"success":true,"userId":"...","username":"..."}`
-**Expected (not logged in / bad session):** `{"success":false,"error":"Not logged in"}` (401)
-
----
-
-### `POST /api/auth/logout`
-Clears the session cookie. Stateless — no KV changes (sessions aren't tracked server-side, just signed).
-
-**Test:**
-```powershell
-Invoke-RestMethod -Uri "https://ai-conflux.pages.dev/api/auth/logout" `
-  -Method POST -WebSession $mySession
-```
-**Expected:** `{"success":true}`
-
----
-
-### `POST /api/keys/save`
-**Requires login.** Encrypts (AES-GCM) and stores an API key for a given provider under the logged-in user's KV record. Overwrites any existing key for that provider.
-
-**Body:** `{ "provider": "openai" | "gemini" | "claude", "apiKey": "string" }`
-
-**Test:**
-```powershell
-Invoke-RestMethod -Uri "https://ai-conflux.pages.dev/api/keys/save" `
-  -Method POST -ContentType "application/json" `
-  -Body '{"provider":"openai","apiKey":"sk-..."}' `
-  -WebSession $mySession
-```
-**Expected:** `{"success":true,"provider":"openai","saved":true}`
-
----
-
-### `GET /api/keys/list`
-**Requires login.** Returns which providers have a saved key — **never returns the decrypted key itself**. Used for rendering "connected" status in the UI.
-
-**Test:**
-```powershell
-Invoke-RestMethod -Uri "https://ai-conflux.pages.dev/api/keys/list" `
-  -Method GET -WebSession $mySession
-```
-**Expected:** `{"success":true,"providers":["openai"]}`
-
----
-
-### `POST /api/keys/delete`
-**Requires login.** Removes a provider's stored key for the logged-in user.
-
-**Body:** `{ "provider": "openai" | "gemini" | "claude" }`
-
-**Test:**
-```powershell
-Invoke-RestMethod -Uri "https://ai-conflux.pages.dev/api/keys/delete" `
-  -Method POST -ContentType "application/json" `
-  -Body '{"provider":"openai"}' `
-  -WebSession $mySession
-```
-**Expected:** `{"success":true,"provider":"openai","deleted":true}`
-
----
-
-## Progress log
-
-| Step | What | Status |
+| # | Milestone | Status |
 |---|---|---|
-| 1 | Node.js + Wrangler CLI installed, authenticated | ✅ Done |
-| 2 | First Cloudflare Pages deployment (static hello-world) | ✅ Done |
-| 3 | First Pages Function (`/api/ping`) | ✅ Done |
-| 4 | Agent-adapter registry pattern (`/api/chat` + dummy agent) | ✅ Done |
-| 5 | KV namespace + `SESSION_SECRET`/`ENCRYPTION_KEY` secrets + `wrangler.toml` | ✅ Done |
-| 6 | Password hashing + session token crypto helpers (isolated test route) | ✅ Done |
-| 7 | Real `/api/auth/signup` + `/api/auth/login` | ✅ Done |
-| 8 | `/api/auth/me` + `/api/auth/logout` | ✅ Done |
-| 9 | Encrypted per-user API key storage (`/api/keys/save`, `list`, `delete`) | ✅ Done |
-| 10 | Real OpenAI adapter (code done; needs OpenAI billing to actually call) + real Gemini adapter (genuinely free, tested working) | ✅ Done |
-| 11 | KV-backed conversation history (tied to userId) | ✅ Done |
-| 12 | Frontend: login/signup UI (username + password, dark/light theme) | ✅ Done |
-| 13 | Frontend: chat UI (agent picker, message input, conversation display, per-agent conversation sidebar, delete) | ✅ Done |
-| 14 | Frontend split into ES modules (state/auth/theme/settings/chat/main) | ✅ Done |
-| 15 | Toast notifications, per-message copy buttons, sanitized markdown rendering | ✅ Done |
-| 16 | "Forward output to another agent" (from original spec) | ⏳ Next |
-| 17 | Third agent adapter (Claude) — deferred, no free tier (see note below) | Deferred |
-| 18 | Phase 2: file/image support via R2 (needs Wrangler R2-scope re-auth) | Planned |
+| 1–3 | Tooling, first Pages deployment, first Function (`/api/ping`) | ✅ |
+| 4 | Agent-adapter registry + dummy agent | ✅ |
+| 5–6 | KV namespace, secrets, crypto helpers (+ self-test route) | ✅ |
+| 7–8 | Signup / login / me / logout | ✅ |
+| 9 | Encrypted per-user API keys (save / list / delete) | ✅ |
+| 10 | Gemini + OpenAI adapters | ✅ |
+| 11 | KV-backed conversation history | ✅ |
+| 12–14 | Frontend: auth UI, chat UI with per-agent sidebar, split into ES modules | ✅ |
+| 15 | Toasts, copy buttons, sanitized Markdown | ✅ |
+| 16 | Forward output to another agent (new or existing conversation) | ✅ |
+| 17 | Claude adapter (incl. workspace-id support) | ✅ (needs a billed Anthropic key to use) |
+| 18 | Per-conversation pending state | ✅ |
+| 19 | Design pass: brand mark, theme tokens, motion, About modal | ✅ |
+| 20 | Automated deployment via Cloudflare Pages Git integration | ✅ |
+| 21 | Terms of Service page + required consent at signup | ✅ |
+| 22 | Mobile: working conversation drawer, responsive header, bottom-sheet modals, touch sizing | ✅ |
+| 23 | Rich-text multi-line composer; formatted forwarding; Markdown user messages | ✅ |
+| 24 | Multiple API keys per provider, key picker, "Add new provider", delete-key-with-conversations | ✅ |
+| 25 | Account deletion (all user data) + session invalidation | ✅ |
+| 26 | MIT license | ✅ |
 
-## Architecture decisions log
-- **Single KV namespace, not split per data type (Aug 2026):** considered splitting `USERS_KV` into separate namespaces for users/keys/conversations. Confirmed Cloudflare's free-tier KV limits (100K reads/day, 1,000 writes/day, 1GB storage) are **per-account, not per-namespace** — splitting namespaces doesn't raise the write ceiling, since it's shared across all namespaces on the account. Kept a single namespace with prefixed keys (`users:`, `userkeys:`, `conversation:`, `userconversations:`) to avoid added complexity with no real capacity benefit. **Revisit if the app ever hits the 1,000 writes/day account-wide cap** — the real fix at that point is migrating high-write data (conversation messages, written every chat turn) to **D1**, whose free tier is far higher (100K writes/day, 5M reads/day), not adding more KV namespaces.
+---
 
-## Notes on external provider costs (not part of our Cloudflare free-stack promise)
-- **Gemini**: genuinely free standard tier via Google AI Studio, no card required. Confirmed working in this project with `gemini-3.6-flash`.
-- **OpenAI**: no standing free tier — real usage requires billing set up on your OpenAI account. This is OpenAI's policy, unrelated to our Cloudflare-free-stack goal.
-- **Anthropic (Claude API)**: confirmed via https://claude.com/pricing#api — straight per-token pricing (e.g. Sonnet 5: $2/MTok in, $10/MTok out) with no free tier at all, unlike Gemini's page which explicitly lists a "Free Tier" column. Deferred until billing is set up.
+## Known issues and next steps
 
-## Known items to revisit
-- `functions/api/test-crypto.js` is temporary — delete once we no longer need it as a debugging reference.
-- Cloudflare's current OAuth token (from `wrangler login`) does **not** have R2 scope — re-run `wrangler login` or issue an R2-scoped token before starting Phase 2.
+- **`functions/api/test-crypto.js` is temporary** — a public self-test route for the crypto helpers. Delete it before treating the app as production.
+- **Hardcoded model names and provider lists** (see above) — candidates for a single config source, e.g. letting users pick the model per key.
+- **Very large accounts:** deleting an account with ~990+ conversations exceeds the 1,000-KV-operations-per-request limit and would fail part-way (the account itself is deleted last, so it stays usable; batching isn't implemented).
+- **Composer:** pasted images are dropped (text only). Typing Markdown syntax by hand also works, since it's sent as-is.
+- **Next:** D1 migration if KV write limits are reached; more free-tier providers (verify free status first); file/image support only if a genuinely free storage option is found.
+
+---
+
+## License
+
+[MIT](../LICENSE) © 2026 Daniel Reuven, Roy Gal. The CDN-loaded libraries keep their own licenses (marked: MIT, DOMPurify: Apache-2.0/MPL-2.0, Turndown: MIT).

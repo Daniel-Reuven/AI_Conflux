@@ -1,6 +1,8 @@
 // public/js/auth.js
 //
-// Login/signup/logout + session check. Exports initAuth(onLoggedIn) - the
+// Login/signup/logout + session check. Signup sends acceptedTerms (from
+// the Terms of Service checkbox) - see public/terms.html.
+// Exports initAuth(onLoggedIn, onLoggedOut) - the
 // caller (main.js) supplies a callback that runs whenever a session becomes
 // active (fresh login, signup, or an already-valid cookie on page load),
 // so this module doesn't need to know anything about the chat screen.
@@ -80,12 +82,20 @@ export function initAuth(onLoggedIn, onLoggedOut) {
     clearError();
     const username = document.getElementById("signup-username").value;
     const password = document.getElementById("signup-password").value;
+    // Terms consent checkbox (index.html #signup-terms). The browser's
+    // native `required` normally blocks submit already; this check is a
+    // fallback with a readable message. The server re-checks it too.
+    const acceptedTerms = document.getElementById("signup-terms").checked;
+    if (!acceptedTerms) {
+      showError("Please accept the Terms of Service to create an account");
+      return;
+    }
 
     const res = await fetch("/api/auth/signup", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       credentials: "include",
-      body: JSON.stringify({ username, password }),
+      body: JSON.stringify({ username, password, acceptedTerms }),
     });
     const data = await res.json();
 
