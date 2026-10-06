@@ -229,7 +229,24 @@ Invoke-RestMethod -Uri "$base/api/chat" -Method POST -ContentType "application/j
   -Body (@{ agentId = "gemini"; message = "Say hello in exactly 5 words."; conversationId = $conv.conversationId; keyId = $k1.key.id } | ConvertTo-Json) `
   -WebSession $mySession
 ```
-**Expected:** `{"success":true,"text":"<model reply>","error":null,"conversationId":"...","keyId":"..."}`
+**Expected:** `{"success":true,"text":"<model reply>","error":null,"conversationId":"...","keyId":"...","limits":{...}}`
+
+**`limits`** — the provider's rate-limit snapshot for the key used (also present on rate-limit errors), or `null`. It is not stored server-side; the web app keeps it in the browser and shows it under each key in Settings.
+
+```json
+{
+  "provider": "openai", "model": "gpt-4o-mini", "capturedAt": "2026-10-06T11:36:00.000Z",
+  "requests": { "limit": 500, "remaining": 497, "resetAt": "2026-10-06T11:36:00.360Z" },
+  "tokens":   { "limit": 200000, "remaining": 198750, "resetAt": "2026-10-06T11:40:30.000Z" },
+  "exhausted": { "scope": "minute | day | unknown", "limit": 250, "metric": "requests", "retryAt": "..." }
+}
+```
+- **OpenAI / Claude:** `requests` + `tokens` come from response headers on every call (`resetAt` = when that bucket is full again). Claude rounds remaining tokens to the nearest thousand.
+- **Gemini:** Google sends no rate-limit headers, so `limits` is `null` on success. On a 429 it contains only `exhausted`, parsed from the error body; for daily quotas `retryAt` is the next midnight Pacific time (when Google resets them).
+- `exhausted` appears only when a limit was hit (HTTP 429), and the `error` text then says which limit and when to retry.
+- Limits belong to the provider **account/project**, not the individual key.
+
+**Rate-limit errors** (provider HTTP 429) return readable text, e.g. `"Gemini daily limit reached (250 requests) for gemini-3.6-flash. Daily quotas reset at midnight Pacific time."` or `"Claude per-minute limit reached for claude-sonnet-5. Try again in about 35s."` OpenAI "out of credit" errors keep OpenAI's own billing message.
 
 **Common errors:** no saved key (400) `"No gemini API key saved for this account"` · deleted/unknown `keyId` (400) `"That API key no longer exists - pick another key or add one in Settings"` · wrong agent for the conversation (400) `"This conversation belongs to claude, not gemini"` · provider failure → `success:false` with the provider's own message (invalid key, quota exceeded, Anthropic asking for a workspace id…).
 

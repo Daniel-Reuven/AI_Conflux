@@ -1264,6 +1264,18 @@ transform: translateX(0);
  margin: 0;
 }
 
+/* Last known provider usage limits for a key (public/js/limits.js) */
+.key-row-limits {
+ font-size: 0.6875rem;
+ line-height: 1.45;
+ color: var(--text-muted);
+ background: var(--input-bg);
+ border-radius: var(--radius-sm);
+ padding: 0.3rem 0.5rem;
+ margin: 0;
+ font-variant-numeric: tabular-nums;
+}
+
 .key-row-actions,
 .button-row {
  display: flex;

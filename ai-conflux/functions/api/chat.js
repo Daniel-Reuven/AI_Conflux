@@ -18,7 +18,10 @@
 // Conversations from before keyIds existed are treated as used with the
 // legacy key (see _keys/keystore.js) and are seeded with it here.
 //
-// Response: { success, text, error, conversationId, keyId }
+// Response: { success, text, error, conversationId, keyId, limits }
+// limits = the adapter's rate-limit snapshot for the key that was used
+// (see functions/_agents/limits.js), passed straight through; the browser
+// keeps it (public/js/limits.js) to show next to the key. Not stored in KV.
 
 import { getAgent } from "../_agents/index.js";
 import { requireAuth } from "../_auth/requireAuth.js";

@@ -5,7 +5,8 @@
 //
 // API keys (several per provider are allowed):
 //   - The list shows every saved key: provider, name, how many
-//     conversations used it, and Edit / Remove buttons. Keys themselves
+//     conversations used it, its last known usage limits (limits.js), and
+//     Edit / Remove buttons. Keys themselves
 //     are never shown (the server never returns them).
 //   - "+ Add new provider" opens a form: pick the provider type first,
 //     then the matching fields appear (name, API key, and a Workspace ID
@@ -23,6 +24,7 @@
 
 import { PROVIDER_META, fetchKeys, getCachedKeys, notifyKeysChanged } from "./keys.js";
 import { showToast } from "./toast.js";
+import { describeLimits, clearLimits, clearAllLimits } from "./limits.js";
 
 const settingsModal = document.getElementById("settings-modal");
 const settingsError = document.getElementById("settings-error");
@@ -91,6 +93,7 @@ function buildKeyRow(key) {
   const details = [key.conversationCount ? `Used in ${pluralConversations(key.conversationCount)}` : "Not used yet"];
   if (key.hasWorkspaceId) details.push("Workspace ID set");
   const sub = el("p", { className: "key-row-meta" }, details.join(" · "));
+  const limits = el("p", { className: "key-row-limits" }, describeLimits(key.id, key.provider));
 
   const actions = el("div", { className: "key-row-actions" });
   const editBtn = el("button", { type: "button", className: "btn btn-secondary" }, "Edit");
@@ -108,7 +111,7 @@ function buildKeyRow(key) {
     panel.classList.remove("hidden");
   });
 
-  row.append(head, sub, actions, panel);
+  row.append(head, sub, limits, actions, panel);
   return row;
 }
 
@@ -157,6 +160,7 @@ function buildRemovePanel(key, close) {
     const data = await postJson("/api/keys/delete", { keyId: key.id, deleteConversations });
     button.disabled = false;
     if (!data.success) return showSettingsError(data.error || "Could not remove key");
+    clearLimits(key.id);
     const n = data.deletedConversationIds?.length || 0;
     showToast(n ? `Key and ${pluralConversations(n)} deleted` : "Key removed");
     await refreshKeys({ deletedConversationIds: data.deletedConversationIds || [] });
@@ -257,6 +261,7 @@ function initAccountDeletion() {
     confirmBtn.disabled = false;
     if (!data.success) return showSettingsError(data.error || "Could not delete account");
     password.value = "";
+    clearAllLimits();
     showToast("Account and all data deleted");
     setTimeout(() => window.location.reload(), 900);
   });

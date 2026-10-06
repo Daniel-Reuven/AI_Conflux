@@ -11,6 +11,9 @@
 //   #key-select picks which one new messages use (remembered per
 //   provider, see keys.js). Each reply is tagged with the key that
 //   produced it.
+// - Usage limits: each /api/chat reply carries the provider's rate-limit
+//   snapshot for the key used; it's saved in this browser (limits.js) and
+//   shown as the key dropdown's tooltip and under the key in Settings.
 // - Pending state: while a request is in flight for a conversation, only
 //   THAT conversation's input is disabled (thinking indicator + ⏳ in the
 //   sidebar); other conversations/agents stay usable
@@ -23,6 +26,7 @@ import { state } from "./state.js";
 import { showToast } from "./toast.js";
 import { createEditor } from "./editor.js";
 import { fetchKeys, keysForProvider, getSelectedKeyId, setSelectedKeyId, findKey } from "./keys.js";
+import { saveLimits, describeLimits, clearAllLimits } from "./limits.js";
 
 const messagesEl = document.getElementById("messages");
 const chatError = document.getElementById("chat-error");
@@ -108,6 +112,12 @@ function renderKeySelect() {
     keySelect.appendChild(option);
   });
   keySelect.value = getSelectedKeyId(agentId);
+  updateKeyTooltip();
+}
+
+// Hover text on the key dropdown = last known usage limits of that key.
+function updateKeyTooltip() {
+  keySelect.title = keySelect.value ? describeLimits(keySelect.value, state.currentAgentId) : "";
 }
 
 // --------------------------------------------------------- input / state
@@ -451,6 +461,13 @@ async function handleSend() {
     const data = await res.json();
     state.pendingConversations.delete(conversationId);
 
+    // Remember the provider's rate-limit snapshot for this key (success OR
+    // a rate-limit error both carry one), then refresh the tooltip.
+    if (data.limits && (data.keyId || keyId)) {
+      saveLimits(data.keyId || keyId, data.limits);
+      updateKeyTooltip();
+    }
+
     if (state.currentConversationId === conversationId) {
       removeThinkingIndicator();
       syncInputEnabled();
@@ -511,6 +528,7 @@ export function initChat() {
 
   keySelect.addEventListener("change", () => {
     setSelectedKeyId(state.currentAgentId, keySelect.value);
+    updateKeyTooltip();
     const key = findKey(keySelect.value);
     if (key) showToast(`Using key “${key.label}”`);
   });
@@ -556,6 +574,7 @@ export async function onChatScreenShown() {
 }
 
 export function onChatScreenHidden() {
+  clearAllLimits(); // logout: don't leave another user's usage data in this browser
   closeSidebar();
   resetView();
   editor.clear();

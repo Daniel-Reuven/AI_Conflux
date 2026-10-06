@@ -20,6 +20,7 @@ Built by **Daniel Reuben** and **Roy Gal** as the final group project for *Intro
 | Feature | What it does |
 |---|---|
 | **Multiple AI agents** | Gemini, OpenAI and Claude behind one chat UI, chosen from a dropdown (plus a `dummy` echo agent for testing). |
+| **Usage limits per key** | Under each key in Settings (and as the key dropdown's tooltip): requests/tokens left and when they refill, from the provider's own data on every reply (OpenAI, Claude). Gemini reports nothing live; if a Gemini limit is hit, the app shows which one (per-minute or daily) and when it resets (daily quotas reset at midnight Pacific time). Stored only in the browser, so it costs no KV writes. Limits belong to the provider account/project, so keys from the same account show the same numbers. |
 | **Bring your own keys — several per provider** | Settings → **+ Add new provider**: pick the provider type, then name the key, paste it (and a Workspace ID for multi-workspace Claude keys); the form shows where to get that kind of key. Save e.g. a "Personal" and a "Work" Gemini key and pick one in the chat header's key dropdown (remembered per provider). Keys can be renamed or replaced later. They're AES-GCM encrypted at rest and never shown again. |
 | **Key removal with cleanup** | Removing a key shows how many conversations used it and asks whether to delete those conversations too or keep them (kept ones keep working with another key of that provider). |
 | **Per-agent conversations** | Each conversation belongs to one agent. The sidebar lists the current agent's conversations (most recent first), titled from the first message; conversations can be deleted permanently. Each reply is labelled with the agent and key that produced it ("Gemini · Work"). |
@@ -223,28 +224,29 @@ Model names are hardcoded in `functions/_agents/*Agent.js`, and providers retire
 
 ## Progress
 
-| # | Milestone | Status |
-|---|---|---|
-| 1–3 | Tooling, first Pages deployment, first Function (`/api/ping`) | ✅ |
-| 4 | Agent-adapter registry + dummy agent | ✅ |
-| 5–6 | KV namespace, secrets, crypto helpers (+ self-test route) | ✅ |
-| 7–8 | Signup / login / me / logout | ✅ |
-| 9 | Encrypted per-user API keys (save / list / delete) | ✅ |
-| 10 | Gemini + OpenAI adapters | ✅ |
-| 11 | KV-backed conversation history | ✅ |
+| #     | Milestone | Status |
+|-------|---|---|
+| 1–3   | Tooling, first Pages deployment, first Function (`/api/ping`) | ✅ |
+| 4     | Agent-adapter registry + dummy agent | ✅ |
+| 5–6   | KV namespace, secrets, crypto helpers (+ self-test route) | ✅ |
+| 7–8   | Signup / login / me / logout | ✅ |
+| 9     | Encrypted per-user API keys (save / list / delete) | ✅ |
+| 10    | Gemini + OpenAI adapters | ✅ |
+| 11    | KV-backed conversation history | ✅ |
 | 12–14 | Frontend: auth UI, chat UI with per-agent sidebar, split into ES modules | ✅ |
-| 15 | Toasts, copy buttons, sanitized Markdown | ✅ |
-| 16 | Forward output to another agent (new or existing conversation) | ✅ |
-| 17 | Claude adapter (incl. workspace-id support) | ✅ (needs a billed Anthropic key to use) |
-| 18 | Per-conversation pending state | ✅ |
-| 19 | Design pass: brand mark, theme tokens, motion, About modal | ✅ |
-| 20 | Automated deployment via Cloudflare Pages Git integration | ✅ |
-| 21 | Terms of Service page + required consent at signup | ✅ |
-| 22 | Mobile: working conversation drawer, responsive header, bottom-sheet modals, touch sizing | ✅ |
-| 23 | Rich-text multi-line composer; formatted forwarding; Markdown user messages | ✅ |
-| 24 | Multiple API keys per provider, key picker, "Add new provider", delete-key-with-conversations | ✅ |
-| 25 | Account deletion (all user data) + session invalidation | ✅ |
-| 26 | MIT license | ✅ |
+| 15    | Toasts, copy buttons, sanitized Markdown | ✅ |
+| 16    | Forward output to another agent (new or existing conversation) | ✅ |
+| 17    | Claude adapter (incl. workspace-id support) | ✅ (needs a billed Anthropic key to use) |
+| 18    | Per-conversation pending state | ✅ |
+| 19    | Design pass: brand mark, theme tokens, motion, About modal | ✅ |
+| 20    | Automated deployment via Cloudflare Pages Git integration | ✅ |
+| 21    | Terms of Service page + required consent at signup | ✅ |
+| 22    | Mobile: working conversation drawer, responsive header, bottom-sheet modals, touch sizing | ✅ |
+| 23    | Rich-text multi-line composer; formatted forwarding; Markdown user messages | ✅ |
+| 24    | Multiple API keys per provider, key picker, "Add new provider", delete-key-with-conversations | ✅ |
+| 25    | Provider usage limits + reset times shown per key | ✅ |
+| 26    | Account deletion (all user data) + session invalidation | ✅ |
+| 27    | MIT license | ✅ |
 
 ---
 
