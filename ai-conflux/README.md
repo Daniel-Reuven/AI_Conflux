@@ -11,7 +11,7 @@ The whole app is designed to run on a free-tier host — it is built entirely on
 **API reference & test commands:** [`API.md`](./API.md)
 **License:** MIT — see [`LICENSE`](../LICENSE)
 
-Built by **Daniel Reuven** and **Roy Gal** as the final group project for *Introduction to Artificial Intelligence* (BSc Information Systems, summer semester 2026).
+Built by **Daniel Reuben** and **Roy Gal** as the final group project for *Introduction to Artificial Intelligence* (BSc Information Systems, summer semester 2026).
 
 ---
 
@@ -260,4 +260,4 @@ Model names are hardcoded in `functions/_agents/*Agent.js`, and providers retire
 
 ## License
 
-[MIT](../LICENSE) © 2026 Daniel Reuven, Roy Gal. The CDN-loaded libraries keep their own licenses (marked: MIT, DOMPurify: Apache-2.0/MPL-2.0, Turndown: MIT).
+[MIT](../LICENSE) © 2026 Daniel Reuben, Roy Gal. The CDN-loaded libraries keep their own licenses (marked: MIT, DOMPurify: Apache-2.0/MPL-2.0, Turndown: MIT).
