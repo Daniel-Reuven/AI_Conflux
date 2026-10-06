@@ -118,6 +118,7 @@ AI_Conflux/
     │       ├── chat.js             # sidebar + mobile drawer, messages, key picker, forward, pending state
     │       ├── editor.js           # rich-text composer (contenteditable → Markdown via Turndown)
     │       ├── keys.js             # client cache of saved keys, provider info, selected key per provider
+    │       ├── limits.js           # stores/formats the last known usage limits per key (browser only)
     │       ├── settings.js         # Settings: key list, Add new provider, edit/remove keys, delete account
     │       ├── about.js            # About modal
     │       ├── theme.js            # dark/light toggle (localStorage)
@@ -131,7 +132,8 @@ AI_Conflux/
         │   ├── keys/               # save.js, list.js, delete.js
         │   └── conversations/      # create.js, get.js, list.js, delete.js
         ├── _agents/                # index.js (registry) + gemini/openai/claude/dummy adapters
-        ├── _keys/                  # keystore.js — key storage format, migration, helpers
+        │                           #   + limits.js (provider rate-limit headers / 429s → one shape)
+        ├── _keys/                  # keystore.js — key storage format, migration, conversation→key resolution
         └── _auth/                  # crypto.js, session.js, encryption.js, cookies.js, requireAuth.js
 ```
 
@@ -143,10 +145,10 @@ Folders starting with `_` under `functions/` are not exposed as routes — they'
 |---|---|
 | `users:{username}` | `{ userId, username, passwordHash, passwordSalt, createdAt, termsVersion, termsAcceptedAt }` |
 | `userkeys:{userId}` | `{ "v": 2, "keys": [{ id, provider, label, secret: "<iv>:<ciphertext>", hasWorkspaceId, createdAt }] }` — each secret decrypts to `{ apiKey, workspaceId }`. The older format `{ "<provider>": "<iv>:<ciphertext>" }` is still read (as keys with id `legacy-<provider>`) and rewritten as v2 on the next save. |
-| `conversation:{conversationId}` | `{ conversationId, userId, agentId, keyIds, messages: [{ role, content, timestamp, keyId? }], title, createdAt }` — `keyIds` = every saved key used in it; assistant turns record their `keyId`. |
-| `userconversations:{userId}` | `[{ conversationId, agentId, title, createdAt, updatedAt, keyIds }]` — sidebar index; `keyIds` lets key removal find conversations without reading each one. |
+| `conversation:{conversationId}` | `{ conversationId, userId, agentId, keyId, messages: [{ role, content, timestamp, keyId? }], title, createdAt }` — `keyId` = the ONE saved key this conversation belongs to (key isolation; `null` for `dummy`); assistant turns record their `keyId`. If that key was removed and the conversation kept, it's read-only. |
+| `userconversations:{userId}` | `[{ conversationId, agentId, keyId, title, createdAt, updatedAt }]` — sidebar index; `keyId` lets the sidebar list one key's conversations and key removal find them without reading each one. |
 
-Conversations from before multi-key support have no `keyIds`; they count as used with their provider's `legacy-<provider>` key. Users created before the Terms of Service have no `termsVersion`; they are not blocked.
+Older conversations are mapped automatically by `resolveConversationKey()` in `functions/_keys/keystore.js` (no key info → the provider's `legacy-<provider>` key; a `keyIds` list from the short multi-key period → the most recent of those keys that still exists) and rewritten with a plain `keyId` the next time they're saved. Users created before the Terms of Service have no `termsVersion`; they are not blocked.
 
 ---
 
