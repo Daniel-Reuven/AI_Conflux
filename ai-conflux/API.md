@@ -1,6 +1,8 @@
 # AI Conflux — API reference & testing
 
-Every backend route of [AI Conflux](./README.md), with request/response shapes and a ready-to-run **Windows PowerShell** test for each. All routes are Cloudflare Pages Functions under `functions/api/` and return JSON.
+Every backend route of [AI Conflux](./README.md), with request/response shapes and a ready-to-run **Windows PowerShell** test for each.
+
+> **Automated tests:** everything below is also covered by the automated suite in `tests/` (`node --test "tests/**/*.test.mjs"`), which runs on every push and blocks the deploy if anything fails — see the README's *Testing* section. The PowerShell commands here are for manual checks against the live site. All routes are Cloudflare Pages Functions under `functions/api/` and return JSON.
 
 Base URL: `https://ai-conflux.pages.dev` (or a preview URL such as `https://<branch>.ai-conflux.pages.dev` to test a branch before merging).
 
@@ -38,14 +40,6 @@ Proves Functions routing works. No auth.
 Invoke-RestMethod -Uri "$base/api/ping" -Method GET
 ```
 **Expected:** `{"status":"ok","message":"...","timestamp":"..."}`
-
-### `GET /api/test-crypto` *(temporary)*
-Runs 4 self-tests of the crypto helpers: correct password verifies, wrong password is rejected, session token round-trips, tampered token is rejected. No auth. Scheduled for removal.
-
-```powershell
-Invoke-RestMethod -Uri "$base/api/test-crypto" -Method GET
-```
-**Expected:** `{"allPassed":true,"results":{...}}`
 
 ---
 

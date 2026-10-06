@@ -9,6 +9,7 @@ The whole app is designed to run on a free-tier host — it is built entirely on
 **Live:** https://ai-conflux.pages.dev
 **Terms of Service:** https://ai-conflux.pages.dev/terms
 **API reference & test commands:** [`API.md`](./API.md)
+**Automated tests:** `node --test "tests/**/*.test.mjs"` — see [Testing](#testing)
 **License:** MIT — see [`LICENSE`](../LICENSE)
 
 Built by **Daniel Reuben** and **Roy Gal** as the final group project for *Introduction to Artificial Intelligence* (BSc Information Systems, summer semester 2026).
@@ -107,6 +108,11 @@ AI_Conflux/
 └── ai-conflux/                     # ← Cloudflare Pages "root directory"
     ├── README.md                   # this file
     ├── API.md                      # endpoint reference + PowerShell test commands
+    ├── .node-version               # pins Node 22 for Cloudflare's build (runs the tests)
+    ├── tests/                      # automated tests (node --test) - NOT deployed
+    │   ├── helpers.mjs             # fake KV, fake AI providers, request client
+    │   ├── unit/                   # crypto, limits, keystore
+    │   └── api/                    # auth, keys, conversations, chat endpoints
     ├── public/                     # ← build output directory (served as static files)
     │   ├── index.html              # auth screen, chat screen, Settings + About modals
     │   ├── terms.html              # Terms of Service page (served at /terms)
@@ -127,7 +133,6 @@ AI_Conflux/
         ├── api/
         │   ├── ping.js             # GET  /api/ping
         │   ├── chat.js             # POST /api/chat
-        │   ├── test-crypto.js      # GET  /api/test-crypto  (temporary self-test, see Known issues)
         │   ├── auth/               # signup.js, login.js, me.js, logout.js, delete-account.js
         │   ├── keys/               # save.js, list.js, delete.js
         │   └── conversations/      # create.js, get.js, list.js, delete.js
@@ -154,16 +159,17 @@ Older conversations are mapped automatically by `resolveConversationKey()` in `f
 
 ## Deployment
 
-Deployment is fully automated: **commit and push to GitHub → Cloudflare builds and deploys.**
+Deployment is fully automated: **commit and push to GitHub → Cloudflare runs the automated tests → if they all pass, it deploys.** If any test fails, the build fails and the previous version stays live.
 
 ```powershell
 git add .
 git status          # check nothing secret is staged
 git commit -m "Describe the change"
+node --test "tests/**/*.test.mjs"   # optional: run the tests locally first (~2 s)
 git push            # production branch → live site; other branches → preview URL
 ```
 
-Watch the build in the Cloudflare dashboard → **Workers & Pages → ai-conflux → Deployments**. A failed build leaves the previous deployment live.
+Watch the build in the Cloudflare dashboard → **Workers & Pages → ai-conflux → Deployments**. A failed build (for example, a failing test) leaves the previous deployment live; open the failed deployment's build log to see which test failed.
 
 ### One-time project setup (for reference, or for a new account)
 
@@ -173,7 +179,7 @@ In **Workers & Pages → Create → Pages → Connect to Git**, select this repo
 |---|---|
 | Production branch | `master` |
 | Framework preset | None |
-| Build command | *(empty — there is no build step)* |
+| Build command | `node --test "tests/**/*.test.mjs"` (runs the automated tests; a failure blocks the deploy) |
 | Build output directory | `public` |
 | Root directory | `ai-conflux` |
 
@@ -197,6 +203,29 @@ Then in the project's **Settings**:
 ### Local development (optional)
 
 Not required for deploying. To run locally, `npx wrangler pages dev public` from `ai-conflux/` with a local `wrangler.toml` and a `.dev.vars` file holding `SESSION_SECRET` / `ENCRYPTION_KEY` — both are git-ignored.
+
+---
+
+## Testing
+
+Automated tests use **Node.js's built-in test runner** (`node --test`) — no npm packages, nothing to install beyond Node 22+.
+
+```powershell
+cd ai-conflux
+node --test "tests/**/*.test.mjs"                                # all tests (~2 s)
+node --test "tests/api/chat.test.mjs"                            # one file
+node --test --experimental-test-coverage "tests/**/*.test.mjs"   # with a coverage report
+```
+
+| Folder | What it covers |
+|---|---|
+| `tests/unit/` | Pure functions: password hashing, session signing/tampering, AES-GCM encryption (`crypto.test.mjs`); provider rate-limit parsing incl. Pacific-midnight resets (`limits.test.mjs`); key storage, migration and **key isolation** rules (`keystore.test.mjs`). |
+| `tests/api/` | The real `functions/api/*` handlers, called exactly as Cloudflare calls them, against a **fake in-memory KV** and **stubbed AI providers** (any real network call fails the test): auth incl. Terms consent and account deletion; keys; conversations incl. ownership (403); chat incl. key isolation, read-only conversations (409), titles and usage limits. |
+
+- **No real data, keys or quota are touched** — each test gets a fresh fake database.
+- **Deploy gate:** Cloudflare's build command runs these tests on every push; a failing test fails the build, so broken code never reaches the live site. `.node-version` pins Node 22 for that build.
+- **Adding a test:** create `tests/<unit|api>/<name>.test.mjs`, import `describe`/`it` from `node:test` and helpers from `tests/helpers.mjs` (`createEnv`, `createClient`, `stubProviders`, `signupAndLogin`). Any file matching `*.test.mjs` under `tests/` runs automatically.
+- **Not covered:** UI flows in a real browser (would need a downloaded browser — too heavy for the build). The manual PowerShell checks in `API.md` remain useful against the live site.
 
 ---
 
@@ -251,12 +280,12 @@ Model names are hardcoded in `functions/_agents/*Agent.js`, and providers retire
 | 26    | Account deletion (all user data) + session invalidation | ✅ |
 | 27    | MIT license | ✅ |
 | 28    | Key isolation: per-key conversations, read-only archive on key removal | ✅ |
+| 29    | Automated tests (node --test, 70 tests) gating every deploy; removed the public test-crypto route | ✅ |
 
 ---
 
 ## Known issues and next steps
 
-- **`functions/api/test-crypto.js` is temporary** — a public self-test route for the crypto helpers. Delete it before treating the app as production.
 - **Hardcoded model names and provider lists** (see above) — candidates for a single config source, e.g. letting users pick the model per key.
 - **Very large accounts:** deleting an account with ~990+ conversations exceeds the 1,000-KV-operations-per-request limit and would fail part-way (the account itself is deleted last, so it stays usable; batching isn't implemented).
 - **Composer:** pasted images are dropped (text only). Typing Markdown syntax by hand also works, since it's sent as-is.
