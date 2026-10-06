@@ -4,19 +4,21 @@
 // Body: { agentId: string, message: string, conversationId?: string, keyId?: string }
 //
 // Sends a message through the agent registry (functions/_agents/index.js).
-// For real agents (not "dummy") it decrypts one of the user's saved keys
-// for that provider:
-//   - keyId given -> that exact key (must belong to this user + provider)
-//   - no keyId    -> the provider's first saved key (keeps old clients and
-//                    the PowerShell tests in API.md working)
+// For real agents (not "dummy") it decrypts ONE of the user's saved keys.
 //
-// With a conversationId, the conversation's history is sent as context
-// and, on success, both turns are appended. The assistant turn records
-// the keyId that produced it, and the conversation (plus its sidebar
-// index entry) records every keyId it was used with in `keyIds` - this is
-// what lets "delete this key" offer to delete its conversations too.
-// Conversations from before keyIds existed are treated as used with the
-// legacy key (see _keys/keystore.js) and are seeded with it here.
+// KEY ISOLATION (see functions/_keys/keystore.js): a saved conversation
+// belongs to exactly one key and is only ever sent with that key, because
+// two keys of the same provider may belong to different accounts and the
+// full history goes out with every request.
+//   - with conversationId: the conversation's own key is used. A keyId for
+//     a different key is rejected (400). If the conversation's key was
+//     removed, the conversation is read-only (409).
+//   - without conversationId (stateless one-off): keyId picks the key; if
+//     omitted, the provider's first saved key is used (keeps the
+//     PowerShell tests in API.md simple).
+//
+// On success both turns are appended; the assistant turn records its keyId.
+// Records from before key isolation are rewritten with a plain keyId here.
 //
 // Response: { success, text, error, conversationId, keyId, limits }
 // limits = the adapter's rate-limit snapshot for the key that was used
@@ -25,7 +27,7 @@
 
 import { getAgent } from "../_agents/index.js";
 import { requireAuth } from "../_auth/requireAuth.js";
-import { loadKeyStore, decryptKey, legacyKeyId } from "../_keys/keystore.js";
+import { loadKeyStore, decryptKey, resolveConversationKey } from "../_keys/keystore.js";
 
 export async function onRequestPost(context) {
   const { request, env } = context;
@@ -85,14 +87,31 @@ export async function onRequestPost(context) {
 
     const store = await loadKeyStore(env, session.userId);
     const providerKeys = store.keys.filter((k) => k.provider === agentId);
-    const key = keyId ? providerKeys.find((k) => k.id === keyId) : providerKeys[0];
+    let key;
 
-    if (keyId && !key) {
-      return json(
-        { success: false, error: "That API key no longer exists - pick another key or add one in Settings" },
-        400
-      );
+    if (conversation) {
+      const owner = resolveConversationKey(conversation, store);
+      if (owner.readOnly) {
+        return json({
+          success: false,
+          error: "This conversation's API key was removed, so it's read-only. Forward a message to another key's conversation to continue.",
+          readOnly: true,
+        }, 409);
+      }
+      if (keyId && keyId !== owner.keyId) {
+        return json({
+          success: false,
+          error: "This conversation belongs to a different API key. Switch back to that key, or Forward the message to a conversation of this key.",
+        }, 400);
+      }
+      key = providerKeys.find((k) => k.id === owner.keyId);
+    } else {
+      key = keyId ? providerKeys.find((k) => k.id === keyId) : providerKeys[0];
+      if (keyId && !key) {
+        return json({ success: false, error: "That API key no longer exists - pick another key or add one in Settings" }, 400);
+      }
     }
+
     if (!key) {
       return json({ success: false, error: `No ${agentId} API key saved for this account` }, 400);
     }
@@ -117,11 +136,9 @@ export async function onRequestPost(context) {
       conversation.title = plain.length > 40 ? plain.slice(0, 40) + "…" : plain;
     }
 
-    if (usedKeyId) {
-      const keyIds = Array.isArray(conversation.keyIds) ? conversation.keyIds : [legacyKeyId(agentId)];
-      if (!keyIds.includes(usedKeyId)) keyIds.push(usedKeyId);
-      conversation.keyIds = keyIds;
-    }
+    // Pin the conversation to its key (also migrates older records).
+    if (usedKeyId) conversation.keyId = usedKeyId;
+    delete conversation.keyIds;
 
     await env.USERS_KV.put(`conversation:${conversationId}`, JSON.stringify(conversation));
 
@@ -132,7 +149,8 @@ export async function onRequestPost(context) {
     if (entry) {
       entry.updatedAt = now;
       if (isFirstMessage) entry.title = conversation.title;
-      if (conversation.keyIds) entry.keyIds = conversation.keyIds;
+      if (usedKeyId) entry.keyId = usedKeyId;
+      delete entry.keyIds;
       await env.USERS_KV.put(indexKey, JSON.stringify(index));
     }
   }

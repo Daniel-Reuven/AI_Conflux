@@ -4,13 +4,15 @@
 // Requires login. Lists the user's saved keys WITHOUT the secrets:
 //   { success, keys: [{ id, provider, label, hasWorkspaceId, createdAt,
 //                       conversationCount }], providers: ["gemini", ...] }
-// conversationCount = how many conversations were used with that key
-// (from the sidebar index - one extra KV read). Settings uses it to ask
-// "delete those conversations too?" before removing a key.
+// conversationCount = how many conversations belong to that key (key
+// isolation: each conversation belongs to exactly one key - see
+// functions/_keys/keystore.js). From the sidebar index, one extra KV read.
+// Settings uses it to ask "delete them, or keep them read-only?" before
+// removing a key.
 // `providers` (unique provider names) is kept for older callers.
 
 import { requireAuth } from "../../_auth/requireAuth.js";
-import { loadKeyStore, publicKeyInfo, conversationUsesKey } from "../../_keys/keystore.js";
+import { loadKeyStore, publicKeyInfo, resolveConversationKey } from "../../_keys/keystore.js";
 
 export async function onRequestGet(context) {
   const { request, env } = context;
@@ -27,9 +29,10 @@ export async function onRequestGet(context) {
     (c) => c && typeof c.conversationId === "string"
   );
 
+  const owners = index.map((c) => resolveConversationKey(c, store).keyId);
   const keys = store.keys.map((key) => ({
     ...publicKeyInfo(key),
-    conversationCount: index.filter((c) => c.agentId === key.provider && conversationUsesKey(c, key.id)).length,
+    conversationCount: owners.filter((id) => id === key.id).length,
   }));
 
   return json({ success: true, keys, providers: [...new Set(keys.map((k) => k.provider))] });

@@ -5,7 +5,8 @@
 //
 // API keys (several per provider are allowed):
 //   - The list shows every saved key: provider, name, how many
-//     conversations used it, its last known usage limits (limits.js), and
+//     conversations belong to it (each conversation belongs to exactly one
+//     key - key isolation), its last known usage limits (limits.js), and
 //     Edit / Remove buttons. Keys themselves
 //     are never shown (the server never returns them).
 //   - "+ Add new provider" opens a form: pick the provider type first,
@@ -13,9 +14,10 @@
 //     field for Claude only) plus where-to-get-a-key help.
 //   - Edit: rename a key and/or paste a replacement key (same id, so its
 //     conversations stay linked).
-//   - Remove: if the key was used in conversations, asks whether to
-//     delete those conversations too, or keep them (they keep working
-//     with another key of the same provider).
+//   - Remove: if the key has conversations, asks whether to delete them
+//     too, or keep them READ-ONLY (readable, copyable, forwardable and
+//     deletable, but no longer continuable - they never move to another
+//     key, since that key may belong to a different account).
 //   After any change, keys.js notifyKeysChanged() lets chat.js refresh.
 //
 // Account: "Delete account" asks for the password, then calls
@@ -90,7 +92,7 @@ function buildKeyRow(key) {
     el("span", { className: "provider-badge", dataset: { provider: key.provider } }, meta.label),
     el("span", { className: "key-row-name" }, key.label),
   );
-  const details = [key.conversationCount ? `Used in ${pluralConversations(key.conversationCount)}` : "Not used yet"];
+  const details = [key.conversationCount ? pluralConversations(key.conversationCount) : "No conversations yet"];
   if (key.hasWorkspaceId) details.push("Workspace ID set");
   const sub = el("p", { className: "key-row-meta" }, details.join(" · "));
   const limits = el("p", { className: "key-row-limits" }, describeLimits(key.id, key.provider));
@@ -162,7 +164,9 @@ function buildRemovePanel(key, close) {
     if (!data.success) return showSettingsError(data.error || "Could not remove key");
     clearLimits(key.id);
     const n = data.deletedConversationIds?.length || 0;
-    showToast(n ? `Key and ${pluralConversations(n)} deleted` : "Key removed");
+    const kept = data.readOnlyConversations || 0;
+    showToast(n ? `Key and ${pluralConversations(n)} deleted`
+      : kept ? `Key removed — ${pluralConversations(kept)} kept read-only` : "Key removed");
     await refreshKeys({ deletedConversationIds: data.deletedConversationIds || [] });
   }
 
@@ -175,15 +179,16 @@ function buildRemovePanel(key, close) {
     );
   }
 
-  const withConvs = el("button", { type: "button", className: "btn btn-danger" }, `Remove key + ${pluralConversations(count)}`);
-  const keyOnly = el("button", { type: "button", className: "btn btn-secondary" }, "Remove key only");
+  const withConvs = el("button", { type: "button", className: "btn btn-danger" }, `Remove key + delete ${pluralConversations(count)}`);
+  const keyOnly = el("button", { type: "button", className: "btn btn-secondary" }, "Remove key, keep them read-only");
   withConvs.addEventListener("click", () => remove(true, withConvs));
   keyOnly.addEventListener("click", () => remove(false, keyOnly));
 
   return el("div", { className: "form-stack" },
     el("p", { className: "panel-text" },
-      `“${key.label}” was used in ${pluralConversations(count)}. Delete those conversations too? ` +
-      "This can't be undone. If you keep them, they keep working with another key for this provider."),
+      `“${key.label}” has ${pluralConversations(count)}. Delete them too (can't be undone), or keep them read-only? ` +
+      "Read-only conversations can still be read, copied, forwarded and deleted, but not continued — " +
+      "they won't move to another key, since it may belong to a different account."),
     el("div", { className: "button-row" }, withConvs, keyOnly, cancel),
   );
 }
@@ -282,6 +287,9 @@ async function refreshKeys(changeDetail) {
 function openSettings() {
   clearSettingsError();
   resetAddForm();
+  // Don't show the list from the last time the modal was open (counts and
+  // limits may have changed since) - show a placeholder until fresh data.
+  keyListEl.replaceChildren(el("p", { className: "key-list-empty" }, "Loading your keys…"));
   settingsModal.classList.remove("hidden");
   refreshKeys();
 }

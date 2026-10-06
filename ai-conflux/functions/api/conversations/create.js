@@ -1,71 +1,81 @@
 // functions/api/conversations/create.js
 //
 // POST /api/conversations/create
-// Body: { agentId: string }
-// Requires login. Creates a new empty conversation OWNED BY ONE AGENT -
-// every message sent in this conversation goes to that same agent
-// (switch providers by opening/creating a different conversation, not by
-// switching mid-thread). Stored in KV as:
-//   conversation:{conversationId} -> { userId, agentId, messages: [], title, createdAt }
-// Lightweight per-user index for fast sidebar listing:
-//   userconversations:{userId} -> [{ conversationId, agentId, title, createdAt, updatedAt, keyIds }, ...]
-// keyIds starts empty and is filled in by api/chat.js with every saved
-// API key the conversation is used with (an EMPTY array, rather than a
-// missing field, marks it as created after multi-key support - see
-// functions/_keys/keystore.js).
+// Body: { agentId: string, keyId?: string }
+// Requires login. Creates a new empty conversation owned by ONE agent and,
+// for real providers, ONE saved API key (key isolation - see
+// functions/_keys/keystore.js). Every message in it goes to that agent with
+// that key; switching key or provider means opening/creating another
+// conversation. keyId is required for gemini/openai/claude and must be one
+// of the user's keys for that provider; it's ignored for "dummy".
+//
+// Stored in KV as:
+//   conversation:{conversationId} -> { conversationId, userId, agentId, keyId, messages: [], title, createdAt }
+// plus an entry in the per-user sidebar index:
+//   userconversations:{userId} -> [{ conversationId, agentId, keyId, title, createdAt, updatedAt }, ...]
 
 import { requireAuth } from "../../_auth/requireAuth.js";
 import { getAgent } from "../../_agents/index.js";
+import { loadKeyStore } from "../../_keys/keystore.js";
 
 export async function onRequestPost(context) {
- const { request, env } = context;
+  const { request, env } = context;
 
- const session = await requireAuth(request, env);
- if (!session) {
-   return json({ success: false, error: "Not logged in" }, 401);
- }
+  const session = await requireAuth(request, env);
+  if (!session) {
+    return json({ success: false, error: "Not logged in" }, 401);
+  }
 
- let body;
- try {
-   body = await request.json();
- } catch {
-   return json({ success: false, error: "Invalid JSON body" }, 400);
- }
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return json({ success: false, error: "Invalid JSON body" }, 400);
+  }
 
- const { agentId } = body;
- try {
-   getAgent(agentId);
- } catch {
-   return json({ success: false, error: "Unknown agentId" }, 400);
- }
+  const { agentId } = body;
+  try {
+    getAgent(agentId);
+  } catch {
+    return json({ success: false, error: "Unknown agentId" }, 400);
+  }
 
- const conversationId = crypto.randomUUID();
- const now = new Date().toISOString();
+  let keyId = null;
+  if (agentId !== "dummy") {
+    keyId = body.keyId;
+    const store = await loadKeyStore(env, session.userId);
+    if (!keyId || !store.keys.some((k) => k.id === keyId && k.provider === agentId)) {
+      return json({ success: false, error: `Choose one of your ${agentId} API keys (keyId) for this conversation` }, 400);
+    }
+  }
 
- const conversation = {
-   conversationId,
-   userId: session.userId,
-   agentId,
-   messages: [],
-   title: null,
-   createdAt: now,
-   keyIds: [],
- };
+  const conversationId = crypto.randomUUID();
+  const now = new Date().toISOString();
 
- await env.USERS_KV.put(`conversation:${conversationId}`, JSON.stringify(conversation));
+  const conversation = {
+    conversationId,
+    userId: session.userId,
+    agentId,
+    keyId,
+    messages: [],
+    title: null,
+    createdAt: now,
+  };
 
- const indexKey = `userconversations:${session.userId}`;
- const existingIndexRaw = await env.USERS_KV.get(indexKey);
- const existingIndex = existingIndexRaw ? JSON.parse(existingIndexRaw) : [];
- existingIndex.unshift({ conversationId, agentId, title: null, createdAt: now, updatedAt: now, keyIds: [] });
- await env.USERS_KV.put(indexKey, JSON.stringify(existingIndex));
+  await env.USERS_KV.put(`conversation:${conversationId}`, JSON.stringify(conversation));
 
- return json({ success: true, conversationId, agentId });
+  const indexKey = `userconversations:${session.userId}`;
+  const existingIndexRaw = await env.USERS_KV.get(indexKey);
+  const existingIndex = existingIndexRaw ? JSON.parse(existingIndexRaw) : [];
+  existingIndex.unshift({ conversationId, agentId, keyId, title: null, createdAt: now, updatedAt: now });
+  await env.USERS_KV.put(indexKey, JSON.stringify(existingIndex));
+
+  return json({ success: true, conversationId, agentId, keyId });
 }
 
 function json(obj, status = 200) {
- return new Response(JSON.stringify(obj), {
-   status,
-   headers: { "Content-Type": "application/json" },
- });
+  return new Response(JSON.stringify(obj), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
 }

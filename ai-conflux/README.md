@@ -21,8 +21,8 @@ Built by **Daniel Reuben** and **Roy Gal** as the final group project for *Intro
 |---|---|
 | **Multiple AI agents** | Gemini, OpenAI and Claude behind one chat UI, chosen from a dropdown (plus a `dummy` echo agent for testing). |
 | **Usage limits per key** | Under each key in Settings (and as the key dropdown's tooltip): requests/tokens left and when they refill, from the provider's own data on every reply (OpenAI, Claude). Gemini reports nothing live; if a Gemini limit is hit, the app shows which one (per-minute or daily) and when it resets (daily quotas reset at midnight Pacific time). Stored only in the browser, so it costs no KV writes. Limits belong to the provider account/project, so keys from the same account show the same numbers. |
-| **Bring your own keys — several per provider** | Settings → **+ Add new provider**: pick the provider type, then name the key, paste it (and a Workspace ID for multi-workspace Claude keys); the form shows where to get that kind of key. Save e.g. a "Personal" and a "Work" Gemini key and pick one in the chat header's key dropdown (remembered per provider). Keys can be renamed or replaced later. They're AES-GCM encrypted at rest and never shown again. |
-| **Key removal with cleanup** | Removing a key shows how many conversations used it and asks whether to delete those conversations too or keep them (kept ones keep working with another key of that provider). |
+| **Bring your own keys — several per provider, isolated** | Settings → **+ Add new provider**: pick the provider, name the key, paste it (plus a Workspace ID for multi-workspace Claude keys). Each key has its **own** conversations: the chat header's key dropdown switches the sidebar to that key's list, and a conversation is only ever sent with its own key — keys may belong to different provider accounts, and the full history goes out with every message. Content moves between keys only via Forward. Keys are AES-GCM encrypted at rest and never shown again. |
+| **Key removal** | Removing a key asks whether to delete its conversations or keep them read-only (listed under "Archived", readable/forwardable/deletable, not continuable). |
 | **Per-agent conversations** | Each conversation belongs to one agent. The sidebar lists the current agent's conversations (most recent first), titled from the first message; conversations can be deleted permanently. Each reply is labelled with the agent and key that produced it ("Gemini · Work"). |
 | **Rich-text composer** | Multi-line input with a formatting toolbar (bold, italic, inline code, code blocks, bulleted/numbered lists) and Ctrl/Cmd+B / I. Pasted formatted text keeps its basic formatting. Sent as Markdown. Desktop: Enter sends, Shift+Enter = new line, Enter in a list = new item, Ctrl/Cmd+Enter always sends. Phones: Enter = new line, use the Send button. |
 | **Forward between agents** | Every message has a **Forward** button: pick a target agent, then a new or existing conversation. The text appears in the composer fully formatted (lists, tables, code) so you can edit before sending. |
@@ -216,6 +216,7 @@ Model names are hardcoded in `functions/_agents/*Agent.js`, and providers retire
 - **Username instead of email.** Cloudflare has no free way to send verification/reset emails to arbitrary addresses (native Email Sending needs the Workers Paid plan; the free MailChannels relay shut down Aug 2024). Consequence: lost passwords can't be recovered (stated in the Terms).
 - **One KV namespace with prefixes.** Free KV limits are per account, not per namespace. If the app ever hits 1,000 writes/day, the fix is moving conversation messages to **D1** (much higher free write quota), not more namespaces.
 - **Single-agent conversations, flexible keys.** A conversation is bound to one provider, but not to one key: switching the key dropdown just changes which of your keys answers next. Forward covers cross-model use.
+- **Key isolation.** The app can't tell whether two keys of a provider belong to the same account, so every key is treated as its own space: a conversation belongs to one key, is only sent with that key (enforced server-side), and never moves to another key — not even when its key is removed (it becomes read-only instead).
 - **Markdown as the message format.** The composer is WYSIWYG for the user but sends Markdown — what models read best and what the chat already renders. Turndown's backslash-escaping is turned off so prompts reach the model exactly as typed (`my_var`, not `my\_var`).
 - **Static Terms page.** `/terms` is plain HTML so it's readable without login; acceptance is enforced on the server and versioned on the user record.
 - **No file/image uploads (for now).** Cloudflare R2 would be the natural store, but enabling it requires a payment method on file, which breaks the project's free-services-only rule. May be revisited later with a different free service.
@@ -247,6 +248,7 @@ Model names are hardcoded in `functions/_agents/*Agent.js`, and providers retire
 | 25    | Provider usage limits + reset times shown per key | ✅ |
 | 26    | Account deletion (all user data) + session invalidation | ✅ |
 | 27    | MIT license | ✅ |
+| 28    | Key isolation: per-key conversations, read-only archive on key removal | ✅ |
 
 ---
 

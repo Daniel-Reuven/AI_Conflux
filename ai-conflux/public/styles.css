@@ -743,6 +743,47 @@ button[type="submit"]:active { transform: scale(0.985); }
  margin: 0;
 }
 
+/* "Conversations · <key name>" - which key's list is shown */
+.sidebar-title {
+ min-width: 0;
+ overflow: hidden;
+ text-overflow: ellipsis;
+ white-space: nowrap;
+ padding-right: 0.5rem;
+}
+
+/* Archived group: conversations whose key was removed (read-only) */
+.conversation-group {
+ font-size: 0.6875rem;
+ font-weight: 600;
+ color: var(--text-muted);
+ text-transform: uppercase;
+ letter-spacing: 0.04em;
+ margin: 0.875rem 0 0.25rem;
+ padding: 0.5rem 0.625rem 0;
+ border-top: 1px solid var(--input-border);
+}
+.conversation-item.read-only .conversation-item-title { opacity: 0.7; }
+.conversation-item.read-only .conversation-item-title::before { content: "🔒 "; }
+
+/* Banner above the composer when the open conversation is read-only */
+.readonly-notice {
+ font-size: 0.75rem;
+ line-height: 1.45;
+ color: var(--text-muted);
+ background: var(--input-bg);
+ border: 1px dashed var(--input-border);
+ border-radius: var(--radius-md);
+ padding: 0.5rem 0.75rem;
+ margin-top: 0.5rem;
+}
+
+.forward-hint {
+ font-size: 0.6875rem;
+ color: var(--text-muted);
+ align-self: center;
+}
+
 .chat-container {
  flex: 1;
  min-width: 0;

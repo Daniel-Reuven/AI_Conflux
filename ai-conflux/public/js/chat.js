@@ -7,10 +7,16 @@
 // - Input: rich-text editor (editor.js) - multi-line + formatting, sent
 //   as Markdown. User AND assistant messages are rendered as sanitized
 //   Markdown (marked + DOMPurify).
-// - Keys: several keys per provider are allowed; the header's
-//   #key-select picks which one new messages use (remembered per
-//   provider, see keys.js). Each reply is tagged with the key that
-//   produced it.
+// - Keys + ISOLATION: several keys per provider are allowed, and each key
+//   has its OWN conversations (keys may belong to different provider
+//   accounts, and the whole history is sent with every message). The
+//   header's #key-select picks the key; switching it clears the open chat
+//   and shows that key's conversations. A conversation is only ever sent
+//   with its own key (the server enforces this too). Content moves between
+//   keys only via Forward, one message at a time.
+// - Read-only: if a key is removed and its conversations kept, they're
+//   listed in an "archived" group, can be read/copied/forwarded/deleted,
+//   but not continued.
 // - Usage limits: each /api/chat reply carries the provider's rate-limit
 //   snapshot for the key used; it's saved in this browser (limits.js) and
 //   shown as the key dropdown's tooltip and under the key in Settings.
@@ -37,6 +43,8 @@ const keySelect = document.getElementById("key-select");
 const sidebar = document.getElementById("conversation-sidebar");
 const sidebarToggle = document.getElementById("sidebar-toggle");
 const sidebarBackdrop = document.getElementById("sidebar-backdrop");
+const sidebarTitle = document.getElementById("sidebar-title");
+const readonlyNotice = document.getElementById("readonly-notice");
 
 const AGENT_LABELS = {
   dummy: "Dummy (test)",
@@ -47,6 +55,12 @@ const AGENT_LABELS = {
 const agentLabel = (id) => AGENT_LABELS[id] || id;
 
 let editor = null;
+let currentReadOnly = false; // open conversation's key was removed
+
+// The key whose conversations are shown (null for dummy / no key yet).
+function currentKeyId() {
+  return state.currentAgentId === "dummy" ? null : getSelectedKeyId(state.currentAgentId);
+}
 
 // ---------------------------------------------------------------- errors
 
@@ -89,6 +103,7 @@ function renderKeySelect() {
   const agentId = state.currentAgentId;
   if (agentId === "dummy") {
     keySelect.classList.add("hidden");
+    updateSidebarTitle();
     return;
   }
   keySelect.classList.remove("hidden");
@@ -101,6 +116,7 @@ function renderKeySelect() {
     option.textContent = "No key — add one in Settings";
     keySelect.appendChild(option);
     keySelect.disabled = true;
+    updateSidebarTitle();
     return;
   }
 
@@ -113,6 +129,13 @@ function renderKeySelect() {
   });
   keySelect.value = getSelectedKeyId(agentId);
   updateKeyTooltip();
+  updateSidebarTitle();
+}
+
+function updateSidebarTitle() {
+  const key = findKey(currentKeyId());
+  sidebarTitle.textContent = key ? `Conversations · ${key.label}` : "Conversations";
+  sidebarTitle.title = key ? `Only conversations of the key “${key.label}”` : "";
 }
 
 // Hover text on the key dropdown = last known usage limits of that key.
@@ -127,11 +150,20 @@ function updateKeyTooltip() {
 // changes or a request starts/finishes.
 function syncInputEnabled() {
   const isPending = state.pendingConversations.has(state.currentConversationId);
-  editor.setDisabled(isPending, isPending ? "Waiting for a reply…" : "Type a message…");
-  sendButton.disabled = isPending;
+  const blocked = isPending || currentReadOnly;
+  editor.setDisabled(blocked, currentReadOnly ? "Read-only conversation" : isPending ? "Waiting for a reply…" : "Type a message…");
+  sendButton.disabled = blocked;
+  readonlyNotice.classList.toggle("hidden", !currentReadOnly);
+  // Read-only: hide the composer entirely (a draft typed for another
+  // conversation stays in it, untouched, for when the user goes back).
+  messageForm.classList.toggle("hidden", currentReadOnly);
+  readonlyNotice.textContent = currentReadOnly
+    ? "Read-only: this conversation's API key was removed. You can still read, copy and forward its messages."
+    : "";
 }
 
 function resetView() {
+  currentReadOnly = false;
   state.currentConversationId = null;
   messagesEl.innerHTML = "";
   clearChatError();
@@ -164,20 +196,29 @@ function removeThinkingIndicator() {
 
 // ------------------------------------------------------------ forwarding
 
-function forwardToNewConversation(content, targetAgentId) {
-  agentSelect.value = targetAgentId;
-  state.currentAgentId = targetAgentId;
+// Switches the header (agent + key) to a forward target.
+function selectTarget(agentId, keyId) {
+  agentSelect.value = agentId;
+  state.currentAgentId = agentId;
+  if (keyId) setSelectedKeyId(agentId, keyId);
   renderKeySelect();
+}
+
+function targetLabel(agentId, keyId) {
+  const key = keyId ? findKey(keyId) : null;
+  return agentLabel(agentId) + (key ? ` · ${key.label}` : "");
+}
+
+function forwardToNewConversation(content, agentId, keyId) {
+  selectTarget(agentId, keyId);
   resetView();
   editor.setMarkdown(content);
-  showToast(`Forwarded to a new ${agentLabel(targetAgentId)} chat — edit and send`);
+  showToast(`Forwarded to a new ${targetLabel(agentId, keyId)} chat — edit and send`);
   refreshConversationList();
 }
 
-async function forwardToExistingConversation(content, targetAgentId, conversationId) {
-  agentSelect.value = targetAgentId;
-  state.currentAgentId = targetAgentId;
-  renderKeySelect();
+async function forwardToExistingConversation(content, agentId, keyId, conversationId) {
+  selectTarget(agentId, keyId);
   clearChatError();
   showToast("Loading conversation…");
 
@@ -185,60 +226,84 @@ async function forwardToExistingConversation(content, targetAgentId, conversatio
 
   if (!state.pendingConversations.has(conversationId)) {
     editor.setMarkdown(content);
-    showToast(`Forwarded into an existing ${agentLabel(targetAgentId)} chat — edit and send`);
+    showToast(`Forwarded into a ${targetLabel(agentId, keyId)} chat — edit and send`);
   } else {
     showToast("That conversation is still waiting for a reply — try again shortly");
   }
+}
+
+// Forward targets: Dummy, plus one entry per saved key ("Gemini · Work").
+// Picking a key lists only THAT key's (non-read-only) conversations.
+function forwardTargets() {
+  const targets = [{ agentId: "dummy", keyId: null }];
+  ["gemini", "openai", "claude"].forEach((agentId) => {
+    keysForProvider(agentId).forEach((key) => targets.push({ agentId, keyId: key.id }));
+  });
+  return targets;
 }
 
 function buildForwardMenu(content) {
   const menu = document.createElement("div");
   menu.className = "forward-menu hidden";
 
-  Object.keys(AGENT_LABELS).forEach((agentKey) => {
-    const agentBtn = document.createElement("button");
-    agentBtn.type = "button";
-    agentBtn.textContent = AGENT_LABELS[agentKey];
-    agentBtn.addEventListener("click", async () => {
-      menu.innerHTML = "";
-      const submenu = document.createElement("div");
-      submenu.className = "forward-submenu";
-      const loading = document.createElement("div");
-      loading.className = "loading-text";
-      loading.textContent = "Loading conversations…";
-      submenu.appendChild(loading);
-      menu.appendChild(submenu);
-
-      const res = await fetch(`/api/conversations/list?agentId=${agentKey}`, { credentials: "include" });
-      const data = await res.json();
-      submenu.innerHTML = "";
-
-      const newOption = document.createElement("button");
-      newOption.type = "button";
-      newOption.className = "new-conversation-option";
-      newOption.textContent = `+ New ${AGENT_LABELS[agentKey]} conversation`;
-      newOption.addEventListener("click", () => {
-        forwardToNewConversation(content, agentKey);
-        menu.classList.add("hidden");
-      });
-      submenu.appendChild(newOption);
-
-      if (data.success) {
-        data.conversations.forEach((conv) => {
-          const convBtn = document.createElement("button");
-          convBtn.type = "button";
-          convBtn.textContent = conv.title || "Untitled conversation";
-          convBtn.addEventListener("click", () => {
-            forwardToExistingConversation(content, agentKey, conv.conversationId);
-            menu.classList.add("hidden");
-          });
-          submenu.appendChild(convBtn);
-        });
-      }
+  function renderTargets() {
+    menu.innerHTML = "";
+    const targets = forwardTargets();
+    targets.forEach(({ agentId, keyId }) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.textContent = targetLabel(agentId, keyId);
+      btn.addEventListener("click", () => showConversations(agentId, keyId));
+      menu.appendChild(btn);
     });
-    menu.appendChild(agentBtn);
-  });
+    if (targets.length === 1) {
+      const hint = document.createElement("span");
+      hint.className = "forward-hint";
+      hint.textContent = "Add API keys in Settings to forward to real agents.";
+      menu.appendChild(hint);
+    }
+  }
 
+  async function showConversations(agentId, keyId) {
+    menu.innerHTML = "";
+    const submenu = document.createElement("div");
+    submenu.className = "forward-submenu";
+    const loading = document.createElement("div");
+    loading.className = "loading-text";
+    loading.textContent = "Loading conversations…";
+    submenu.appendChild(loading);
+    menu.appendChild(submenu);
+
+    const qs = `agentId=${agentId}` + (keyId ? `&keyId=${encodeURIComponent(keyId)}` : "");
+    const res = await fetch(`/api/conversations/list?${qs}`, { credentials: "include" });
+    const data = await res.json();
+    submenu.innerHTML = "";
+
+    const newOption = document.createElement("button");
+    newOption.type = "button";
+    newOption.className = "new-conversation-option";
+    newOption.textContent = `+ New ${targetLabel(agentId, keyId)} conversation`;
+    newOption.addEventListener("click", () => {
+      forwardToNewConversation(content, agentId, keyId);
+      menu.classList.add("hidden");
+    });
+    submenu.appendChild(newOption);
+
+    if (data.success) {
+      data.conversations.filter((c) => !c.readOnly).forEach((conv) => {
+        const convBtn = document.createElement("button");
+        convBtn.type = "button";
+        convBtn.textContent = conv.title || "Untitled conversation";
+        convBtn.addEventListener("click", () => {
+          forwardToExistingConversation(content, agentId, keyId, conv.conversationId);
+          menu.classList.add("hidden");
+        });
+        submenu.appendChild(convBtn);
+      });
+    }
+  }
+
+  menu.renderTargets = renderTargets;
   return menu;
 }
 
@@ -288,7 +353,10 @@ function appendMessage(role, content, { agentId = null, keyId = null, animate = 
 
   const forwardMenu = buildForwardMenu(content);
   actions.appendChild(forwardMenu);
-  forwardBtn.addEventListener("click", () => forwardMenu.classList.toggle("hidden"));
+  forwardBtn.addEventListener("click", () => {
+    if (forwardMenu.classList.contains("hidden")) forwardMenu.renderTargets(); // keys may have changed
+    forwardMenu.classList.toggle("hidden");
+  });
 
   div.appendChild(actions);
   messagesEl.appendChild(div);
@@ -303,11 +371,12 @@ async function startNewConversation() {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     credentials: "include",
-    body: JSON.stringify({ agentId: state.currentAgentId }),
+    body: JSON.stringify({ agentId: state.currentAgentId, keyId: currentKeyId() }),
   });
   const data = await res.json();
   if (data.success) {
     state.currentConversationId = data.conversationId;
+    currentReadOnly = false;
     clearChatError();
     syncInputEnabled();
     await refreshConversationList();
@@ -316,54 +385,75 @@ async function startNewConversation() {
   }
 }
 
+function buildConversationItem(conv) {
+  const isPending = state.pendingConversations.has(conv.conversationId);
+  const item = document.createElement("div");
+  item.className = "conversation-item";
+  if (conv.conversationId === state.currentConversationId) item.classList.add("active");
+  if (!conv.title || isPending) item.classList.add("empty-title");
+  if (conv.readOnly) item.classList.add("read-only");
+
+  const titleBtn = document.createElement("button");
+  titleBtn.type = "button";
+  titleBtn.className = "conversation-item-title";
+  titleBtn.textContent = (conv.title || "New conversation") + (isPending ? " ⏳" : "");
+  titleBtn.addEventListener("click", () => {
+    openConversation(conv.conversationId);
+    if (isDrawerLayout()) closeSidebar();
+  });
+
+  const deleteBtn = document.createElement("button");
+  deleteBtn.type = "button";
+  deleteBtn.className = "conversation-item-delete";
+  deleteBtn.textContent = "✕";
+  deleteBtn.title = "Delete conversation";
+  deleteBtn.setAttribute("aria-label", `Delete conversation "${conv.title || "New conversation"}"`);
+  deleteBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (confirm("Delete this conversation permanently?")) deleteConversation(conv.conversationId);
+  });
+
+  item.appendChild(titleBtn);
+  item.appendChild(deleteBtn);
+  return item;
+}
+
+// Sidebar = the selected key's conversations, then an "archived" group with
+// the provider's read-only conversations (their key was removed).
 async function refreshConversationList() {
   const agentId = state.currentAgentId;
-  const res = await fetch(`/api/conversations/list?agentId=${agentId}`, { credentials: "include" });
-  const data = await res.json();
-  if (!data.success || agentId !== state.currentAgentId) return; // agent switched meanwhile
-
+  const keyId = currentKeyId();
   const listEl = document.getElementById("conversation-list");
-  listEl.innerHTML = "";
 
-  if (data.conversations.length === 0) {
+  const qs = `agentId=${agentId}` + (keyId ? `&keyId=${encodeURIComponent(keyId)}` : "");
+  const res = await fetch(`/api/conversations/list?${qs}`, { credentials: "include" });
+  const data = await res.json();
+  if (!data.success || agentId !== state.currentAgentId || keyId !== currentKeyId()) return; // switched meanwhile
+
+  const active = data.conversations.filter((c) => !c.readOnly && (agentId === "dummy" || c.keyId === keyId));
+  const archived = data.conversations.filter((c) => c.readOnly);
+
+  listEl.innerHTML = "";
+  if (agentId !== "dummy" && !keyId) {
+    const hint = document.createElement("p");
+    hint.className = "conversation-empty";
+    hint.textContent = `Add a ${agentLabel(agentId)} API key in Settings to start.`;
+    listEl.appendChild(hint);
+  } else if (active.length === 0) {
     const empty = document.createElement("p");
     empty.className = "conversation-empty";
-    empty.textContent = `No ${agentLabel(agentId)} conversations yet.`;
+    empty.textContent = "No conversations with this key yet.";
     listEl.appendChild(empty);
-    return;
   }
+  active.forEach((conv) => listEl.appendChild(buildConversationItem(conv)));
 
-  data.conversations.forEach((conv) => {
-    const isPending = state.pendingConversations.has(conv.conversationId);
-    const item = document.createElement("div");
-    item.className = "conversation-item";
-    if (conv.conversationId === state.currentConversationId) item.classList.add("active");
-    if (!conv.title || isPending) item.classList.add("empty-title");
-
-    const titleBtn = document.createElement("button");
-    titleBtn.type = "button";
-    titleBtn.className = "conversation-item-title";
-    titleBtn.textContent = (conv.title || "New conversation") + (isPending ? " ⏳" : "");
-    titleBtn.addEventListener("click", () => {
-      openConversation(conv.conversationId);
-      if (isDrawerLayout()) closeSidebar();
-    });
-
-    const deleteBtn = document.createElement("button");
-    deleteBtn.type = "button";
-    deleteBtn.className = "conversation-item-delete";
-    deleteBtn.textContent = "✕";
-    deleteBtn.title = "Delete conversation";
-    deleteBtn.setAttribute("aria-label", `Delete conversation "${conv.title || "New conversation"}"`);
-    deleteBtn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      if (confirm("Delete this conversation permanently?")) deleteConversation(conv.conversationId);
-    });
-
-    item.appendChild(titleBtn);
-    item.appendChild(deleteBtn);
-    listEl.appendChild(item);
-  });
+  if (archived.length > 0) {
+    const heading = document.createElement("p");
+    heading.className = "conversation-group";
+    heading.textContent = "Archived · key removed (read-only)";
+    listEl.appendChild(heading);
+    archived.forEach((conv) => listEl.appendChild(buildConversationItem(conv)));
+  }
 }
 
 async function openConversation(conversationId) {
@@ -377,7 +467,15 @@ async function openConversation(conversationId) {
     return;
   }
 
+  const conv = data.conversation;
   state.currentConversationId = conversationId;
+  currentReadOnly = !!conv.readOnly;
+  // Keep the header on the conversation's own key (e.g. when forwarding
+  // into an existing conversation), so the next send uses that key.
+  if (!conv.readOnly && conv.keyId && conv.keyId !== currentKeyId()) {
+    setSelectedKeyId(conv.agentId, conv.keyId);
+    renderKeySelect();
+  }
   messagesEl.innerHTML = "";
   data.conversation.messages.forEach((m) => {
     appendMessage(m.role, m.content, m.role === "assistant"
@@ -418,13 +516,18 @@ async function handleSend() {
     showToast("Still waiting for a reply in this conversation");
     return;
   }
+  if (currentReadOnly) {
+    showToast("This conversation is read-only — forward a message to continue elsewhere");
+    return;
+  }
 
   const message = editor.getMarkdown();
   if (!message) return;
 
   // Captured now: the user may switch agent/key while the reply is pending.
+  // The server only accepts the conversation's own key (key isolation).
   const agentId = state.currentAgentId;
-  const keyId = agentId === "dummy" ? null : getSelectedKeyId(agentId);
+  const keyId = currentKeyId();
   if (agentId !== "dummy" && !keyId) {
     showChatError(`No ${agentLabel(agentId)} API key yet — add one in Settings.`);
     return;
@@ -526,11 +629,16 @@ export function initChat() {
     refreshConversationList();
   });
 
+  // Each key has its own conversations: switching key closes the open
+  // chat and shows that key's list.
   keySelect.addEventListener("change", () => {
     setSelectedKeyId(state.currentAgentId, keySelect.value);
     updateKeyTooltip();
+    updateSidebarTitle();
+    resetView();
+    refreshConversationList();
     const key = findKey(keySelect.value);
-    if (key) showToast(`Using key “${key.label}”`);
+    if (key) showToast(`Switched to “${key.label}” — showing its conversations`);
   });
 
   // Mobile drawer
@@ -550,6 +658,7 @@ export function initChat() {
     renderKeySelect();
     const deleted = e.detail?.deletedConversationIds || [];
     if (deleted.includes(state.currentConversationId)) resetView();
+    else if (state.currentConversationId) openConversation(state.currentConversationId); // may now be read-only
     refreshConversationList();
   });
 

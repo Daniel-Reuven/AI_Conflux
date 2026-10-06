@@ -12,6 +12,7 @@ Base URL: `https://ai-conflux.pages.dev` (or a preview URL such as `https://<bra
 - **Auth:** protected routes need the `session` cookie set by signup/login. In PowerShell, create a session once with `-SessionVariable mySession` (signup or login), then pass `-WebSession $mySession` to every later call.
 - **Agent / provider ids:** `gemini`, `openai`, `claude` (plus `dummy` for `/api/chat` and conversations only).
 - **Key ids:** each saved key has an `id` (a UUID, or `legacy-<provider>` for keys saved before multiple keys per provider existed). Get them from `/api/keys/list`.
+- **Key isolation:** every conversation belongs to exactly **one** saved key and is only ever sent with that key — never another key, not even of the same provider (keys may belong to different provider accounts, and the full history goes out with every message). If a key is removed and its conversations kept, they become **read-only**.
 - **Session check:** every protected route also verifies the account still exists, so a cookie from a deleted account gets 401.
 
 ### Quick start
@@ -140,12 +141,13 @@ Lists saved keys without secrets, with how many conversations used each.
 Invoke-RestMethod -Uri "$base/api/keys/list" -Method GET -WebSession $mySession
 ```
 **Expected:** `{"success":true,"keys":[{"id":"...","provider":"gemini","label":"Personal","hasWorkspaceId":false,"createdAt":"...","conversationCount":2}],"providers":["gemini"]}`
+(`conversationCount` = conversations that belong to that key.)
 (`providers` = unique provider names, kept for older callers.)
 
 ### `POST /api/keys/delete`
 **Body:** `{ "keyId": string, "deleteConversations"?: boolean }`
-- `deleteConversations: true` also permanently deletes every conversation that was used with this key.
-- Otherwise the conversations are kept and keep working with another key of the same provider.
+- `deleteConversations: true` also permanently deletes every conversation that belongs to this key.
+- Otherwise those conversations are kept **read-only**: still listed, readable and deletable, but `/api/chat` refuses to send in them (409). They never move to another key.
 - Legacy body `{ "provider": "gemini" }` removes **all** keys of that provider.
 - Removing a key that doesn't exist is a successful no-op (`"deleted":false`).
 
@@ -153,7 +155,7 @@ Invoke-RestMethod -Uri "$base/api/keys/list" -Method GET -WebSession $mySession
 Invoke-RestMethod -Uri "$base/api/keys/delete" -Method POST -ContentType "application/json" `
   -Body (@{ keyId = $k2.key.id; deleteConversations = $true } | ConvertTo-Json) -WebSession $mySession
 ```
-**Expected:** `{"success":true,"deleted":true,"deletedKeyIds":["..."],"deletedConversationIds":["..."]}`
+**Expected:** `{"success":true,"deleted":true,"deletedKeyIds":["..."],"deletedConversationIds":["..."],"readOnlyConversations":0}`
 
 ---
 
@@ -162,23 +164,26 @@ Invoke-RestMethod -Uri "$base/api/keys/delete" -Method POST -ContentType "applic
 Each conversation is bound to one agent at creation. All routes check ownership.
 
 ### `POST /api/conversations/create`
-**Body:** `{ "agentId": "gemini" | "openai" | "claude" | "dummy" }`
+**Body:** `{ "agentId": "gemini" | "openai" | "claude" | "dummy", "keyId": string }`
+`keyId` is required for real providers and must be one of your keys **for that provider**; the conversation belongs to that key for good. Ignored for `dummy`.
 
 ```powershell
 $conv = Invoke-RestMethod -Uri "$base/api/conversations/create" -Method POST -ContentType "application/json" `
-  -Body '{"agentId":"gemini"}' -WebSession $mySession
+  -Body (@{ agentId = "gemini"; keyId = $k1.key.id } | ConvertTo-Json) -WebSession $mySession
 $conv
 ```
-**Expected:** `{"success":true,"conversationId":"...","agentId":"gemini"}`
-**Unknown agent (400):** `{"success":false,"error":"Unknown agentId"}`
+**Expected:** `{"success":true,"conversationId":"...","agentId":"gemini","keyId":"..."}`
+**Unknown agent (400):** `"Unknown agentId"` · **Missing/wrong key (400):** `"Choose one of your gemini API keys (keyId) for this conversation"`
 
-### `GET /api/conversations/list?agentId={agentId}`
-This user's conversations, most recently updated first. `agentId` is optional (omit it for all agents).
+### `GET /api/conversations/list?agentId={agentId}&keyId={keyId}`
+This user's conversations, most recently updated first. Both filters are optional:
+- `agentId` — only that agent's conversations.
+- `keyId` — only that key's conversations **plus** that agent's read-only ones (they belong to no usable key; the web app shows them in an "archived" group).
 
 ```powershell
-Invoke-RestMethod -Uri "$base/api/conversations/list?agentId=gemini" -Method GET -WebSession $mySession
+Invoke-RestMethod -Uri "$base/api/conversations/list?agentId=gemini&keyId=$($k1.key.id)" -Method GET -WebSession $mySession
 ```
-**Expected:** `{"success":true,"conversations":[{"conversationId":"...","agentId":"gemini","title":"...","createdAt":"...","updatedAt":"...","keyIds":["..."]}]}`
+**Expected:** `{"success":true,"conversations":[{"conversationId":"...","agentId":"gemini","keyId":"...","readOnly":false,"title":"...","createdAt":"...","updatedAt":"..."}]}`
 
 ### `GET /api/conversations/get?id={conversationId}`
 Full message history.
@@ -186,7 +191,7 @@ Full message history.
 ```powershell
 Invoke-RestMethod -Uri "$base/api/conversations/get?id=$($conv.conversationId)" -Method GET -WebSession $mySession
 ```
-**Expected:** `{"success":true,"conversation":{"conversationId":"...","userId":"...","agentId":"gemini","keyIds":["..."],"messages":[{"role":"user","content":"...","timestamp":"..."},{"role":"assistant","content":"...","timestamp":"...","keyId":"..."}],"title":"...","createdAt":"..."}}`
+**Expected:** `{"success":true,"conversation":{"conversationId":"...","userId":"...","agentId":"gemini","keyId":"...","readOnly":false,"messages":[{"role":"user","content":"...","timestamp":"..."},{"role":"assistant","content":"...","timestamp":"...","keyId":"..."}],"title":"...","createdAt":"..."}}`
 **Not yours (403):** `"Not your conversation"` · **Missing (404):** `"Conversation not found"`
 
 ### `POST /api/conversations/delete`
@@ -203,7 +208,7 @@ Invoke-RestMethod -Uri "$base/api/conversations/delete" -Method POST -ContentTyp
 ## Chat — `functions/api/chat.js`
 
 ### `POST /api/chat`
-Sends a message through the agent registry. With a `conversationId`, the conversation history is sent as context and, on success, both turns are appended (the first message, stripped of Markdown, becomes the title). The assistant turn records the `keyId` that produced it, and the conversation records every key it was used with.
+Sends a message through the agent registry. With a `conversationId`, the conversation history is sent as context — **always with the conversation's own key** — and, on success, both turns are appended (the first message, stripped of Markdown, becomes the title). The assistant turn records the `keyId` that produced it.
 
 **Body:** `{ "agentId": "gemini" | "openai" | "claude" | "dummy", "message": string, "conversationId"?: string, "keyId"?: string }`
 
@@ -212,9 +217,8 @@ Sends a message through the agent registry. With a `conversationId`, the convers
 | Case | Requirement |
 |---|---|
 | `dummy`, no `conversationId` | No login needed — plumbing test |
-| `gemini` / `openai` / `claude` | Login + at least one saved key for that provider. `keyId` picks the key; without it, the provider's first saved key is used. |
-| with `conversationId` | Login; the conversation must be yours **and** belong to the same `agentId` (any of your keys for that provider can be used) |
-| without `conversationId` | Stateless one-off call, nothing saved |
+| `gemini` / `openai` / `claude`, no `conversationId` | Login + a saved key. `keyId` picks it; without it, the provider's first key is used. Stateless one-off, nothing saved. |
+| with `conversationId` | Login; the conversation must be yours and belong to the same `agentId`. Its **own key** is used: `keyId` may be omitted, and a different `keyId` is rejected (400). A read-only conversation (key removed) is refused (409). |
 
 ```powershell
 # Dummy - no auth
@@ -248,7 +252,7 @@ Invoke-RestMethod -Uri "$base/api/chat" -Method POST -ContentType "application/j
 
 **Rate-limit errors** (provider HTTP 429) return readable text, e.g. `"Gemini daily limit reached (250 requests) for gemini-3.6-flash. Daily quotas reset at midnight Pacific time."` or `"Claude per-minute limit reached for claude-sonnet-5. Try again in about 35s."` OpenAI "out of credit" errors keep OpenAI's own billing message.
 
-**Common errors:** no saved key (400) `"No gemini API key saved for this account"` · deleted/unknown `keyId` (400) `"That API key no longer exists - pick another key or add one in Settings"` · wrong agent for the conversation (400) `"This conversation belongs to claude, not gemini"` · provider failure → `success:false` with the provider's own message (invalid key, quota exceeded, Anthropic asking for a workspace id…).
+**Common errors:** no saved key (400) `"No gemini API key saved for this account"` · other key than the conversation's (400) `"This conversation belongs to a different API key…"` · read-only conversation (409, `"readOnly":true`) `"This conversation's API key was removed, so it's read-only…"` · deleted/unknown `keyId` (400) `"That API key no longer exists - pick another key or add one in Settings"` · wrong agent for the conversation (400) `"This conversation belongs to claude, not gemini"` · provider failure → `success:false` with the provider's own message (invalid key, quota exceeded, Anthropic asking for a workspace id…).
 
 ---
 
@@ -278,7 +282,7 @@ Invoke-RestMethod "$base/api/auth/signup" -Method POST -ContentType "application
 $k = Invoke-RestMethod "$base/api/keys/save" -Method POST -ContentType "application/json" `
   -Body '{"provider":"gemini","apiKey":"YOUR-GEMINI-KEY","label":"Smoke"}' -WebSession $s
 $c = Invoke-RestMethod "$base/api/conversations/create" -Method POST -ContentType "application/json" `
-  -Body '{"agentId":"gemini"}' -WebSession $s
+  -Body (@{ agentId = "gemini"; keyId = $k.key.id } | ConvertTo-Json) -WebSession $s
 Invoke-RestMethod "$base/api/chat" -Method POST -ContentType "application/json" `
   -Body (@{ agentId = "gemini"; message = "Reply with **OK**"; conversationId = $c.conversationId; keyId = $k.key.id } | ConvertTo-Json) -WebSession $s
 Invoke-RestMethod "$base/api/keys/list" -WebSession $s                  # conversationCount = 1

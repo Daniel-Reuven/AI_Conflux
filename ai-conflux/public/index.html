@@ -89,7 +89,9 @@
             <span>AI Conflux</span>
         </div>
         <div class="sidebar-header">
-            <span>Conversations</span>
+            <!-- Shows which key's conversations are listed, e.g.
+                 "Conversations · Personal" (set by chat.js) -->
+            <span id="sidebar-title" class="sidebar-title">Conversations</span>
             <a href="#" id="sidebar-new-chat">+ New</a>
         </div>
         <div id="conversation-list" class="conversation-list"></div>
@@ -110,8 +112,10 @@
                         <option value="openai">OpenAI</option>
                         <option value="claude">Claude</option>
                     </select>
-                    <!-- Which saved key of the selected provider to use
-                         (filled by chat.js; hidden for Dummy). -->
+                    <!-- Which saved key of the selected provider to use. Each key
+                         has its OWN conversations (key isolation); switching
+                         key switches the sidebar list. Filled by chat.js;
+                         hidden for Dummy. -->
                     <select id="key-select" class="hidden" aria-label="API key"></select>
                 </div>
                 <nav class="header-links">
@@ -125,6 +129,10 @@
         <div id="chat-error" class="error-message hidden"></div>
 
         <div id="messages" class="messages"></div>
+
+        <!-- Shown instead of a usable composer when the open conversation's
+             API key was removed (kept read-only). Text set by chat.js. -->
+        <div id="readonly-notice" class="readonly-notice hidden" role="status"></div>
 
         <!-- Message composer: rich-text editor (public/js/editor.js).
              Formatting is converted to Markdown when sending. -->
@@ -232,7 +240,7 @@
             <ul>
                 <li>Choose an agent (OpenAI, Gemini, or Claude) from the dropdown in the chat screen.</li>
                 <li>Type a message and get a reply, just like any chat app.</li>
-                <li>Keep multiple conversations per agent, organized in the sidebar (tap ☰ on a phone).</li>
+                <li>Keep multiple conversations per agent and key, organized in the sidebar (tap ☰ on a phone).</li>
                 <li>Write with formatting — bold, lists, code — and multiple lines; it's sent as Markdown.</li>
                 <li>Not happy with one agent's answer? Use "Forward" to send it straight into a new or existing conversation with a different agent, and keep going from there.</li>
             </ul>
@@ -240,7 +248,7 @@
 
         <div class="help-section">
             <h3>Your keys, your control</h3>
-            <p>AI Conflux doesn't provide AI access itself — you bring your own API key for each provider you want to use (sometimes called "BYOK", bring your own key). You can save several keys per provider (say, a personal and a work key) and choose which one to use in the chat header. Your keys are encrypted before they're stored, are never shown back to you after saving, and are only ever used for your own requests.</p>
+            <p>AI Conflux doesn't provide AI access itself — you bring your own API key for each provider you want to use (sometimes called "BYOK", bring your own key). You can save several keys per provider (say, a personal and a work key) and choose one in the chat header. Each key keeps its own separate conversations — a conversation is never sent with a different key, because keys may belong to different accounts. Your keys are encrypted before they're stored, are never shown back to you after saving, and are only ever used for your own requests.</p>
         </div>
 
         <div class="help-section">
